@@ -894,7 +894,7 @@ function linkRow(r){
   if(r.sp)out.push(`<a class="btn sm" href="${esc(r.sp)}" target="_blank" rel="noopener">Open in Spotify</a>`);
   for(const l of (r.links||[]))if(!(r.sp&&/spotify/i.test(l.service)))out.push(`<a class="btn sm svc" href="${esc(svcLink(l,r))}" target="_blank" rel="noopener">${esc(l.service)}</a>`);
   if(r.kind==='youtube'){
-    const h=r.handle?`https://www.youtube.com/${encodeURIComponent(r.handle)}?sub_confirmation=1`:`https://www.youtube.com/results?search_query=${encodeURIComponent(clean(r.title))}&sp=EgIQAg%253D%253D`;
+    const h=r.handle?`https://www.youtube.com/${encodeURIComponent(r.handle)}?sub_confirmation=1`:`https://www.youtube.com/results?search_query=${encodeURIComponent(clean(r.title))}&sp=EgIQAg%3D%3D`;
     out.unshift(`<a class="btn sm go" href="${esc(h)}" target="_blank" rel="noopener">${r.handle?'Subscribe':'Find channel to subscribe'}</a>`);
     out.splice(1,out.length-1,...out.slice(1).filter(x=>!/>YouTube</.test(x)));
   }
