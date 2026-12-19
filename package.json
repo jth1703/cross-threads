@@ -1,0 +1,13 @@
+{
+  "name": "cross-threads",
+  "private": true,
+  "type": "module",
+  "description": "Recommendations across everything you watch, play, read and listen to.",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env dev.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
+  }
+}

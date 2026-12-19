@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross Threads</title>
+<meta name="claude:search" content="A personal recommendation app that gathers what you already listen to, watch, play and read from services like Spotify, Netflix, Crunchyroll, Steam, MyAnimeList, YouTube, Last.fm, Trakt, Letterboxd and Goodreads, then suggests new anime, manga, shows, films, games, music, podcasts, audiobooks, YouTube channels, board games, books and local gigs. Each source is a coloured tile you connect, upload or paste into, and recommendations appear as cards explaining why they fit, with where to find them in Australia. Like a cross-service taste profile or a personal 'because you watched' engine.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf7,#121018);--ink:light-dark(#17141d,#f2eff6);--mut:light-dark(#5d5866,#aaa4b3);--card:light-dark(#ffffff,#1c1924);--line:light-dark(#e6e2ea,#2d2937);--acc:#ff5a36;--acc2:light-dark(#0e8f82,#3fd0bf);--chip:light-dark(#f1eef4,#262230)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,6vw,52px);font-weight:800}
+h2{font-size:clamp(24px,3.4vw,32px);font-weight:800}
+h3{font-size:18px;font-weight:800}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+header{padding:28px 0 18px}
+header p{margin:8px 0 0;color:var(--mut);max-width:62ch}
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+button:focus-visible,.btn:focus-visible,textarea:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.55;cursor:default}
+button.sm,.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.src{border-radius:18px;padding:18px;color:#fff;display:flex;flex-direction:column;gap:10px;min-height:220px;position:relative}
+.src h3{font-size:22px}
+.src .how{font-size:14px;opacity:.9;margin:0}
+.src .how a{color:#fff}
+.src .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.src button,.src .btn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.35);color:#fff}
+.src button.main{background:#fff;color:#111;border-color:#fff}
+.src .count{font:800 15px Archivo,sans-serif;opacity:.95}
+.chips{display:flex;flex-wrap:wrap;gap:6px;max-height:86px;overflow:hidden}
+.src .chips span{background:rgba(0,0,0,.22);border-radius:999px;padding:2px 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.s-spotify{background:#14833b}.s-netflix{background:#b20710}.s-crunchyroll{background:#e2560e}.s-steam{background:#1b2838}.s-letterboxd{background:#2c3440}.s-goodreads{background:#6b4a2a}.s-other{background:#4a3f8a}.s-mal{background:#2e51a2}.s-youtube{background:#c4302b}.s-lastfm{background:#a4161a}.s-trakt{background:#7a1fa2}.s-consoles{background:#0f5c8c}
+textarea,select,input[type=text]{font:16px Inter,sans-serif;width:100%;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 12px}
+.paste{display:none;flex-direction:column;gap:8px}
+.paste.on{display:flex}
+.paste textarea{min-height:110px;background:rgba(255,255,255,.95);color:#111;border:0}
+.paste select,.paste input{background:rgba(255,255,255,.95);color:#111;border:0}
+.msg{font-size:14px;min-height:1.2em}
+.src .msg{color:#fff}
+section{padding:26px 0}
+.ask{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;display:grid;gap:14px}
+.kinds{display:flex;flex-wrap:wrap;gap:8px}
+.kinds button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.opts{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+@media(max-width:640px){.opts{grid-template-columns:minmax(0,1fr)}}
+label{font-size:14px;color:var(--mut);display:grid;gap:6px}
+.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:15px;min-height:44px}
+.chk input{width:22px;height:22px;accent-color:var(--acc)}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px}
+.tabs button{flex:none}
+.tabs button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.summary{font:500 clamp(18px,2.2vw,22px)/1.35 Archivo,sans-serif;margin:6px 0 16px;max-width:70ch}
+.recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px}
+.rec{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.rec .k{font-size:13px;font-weight:600;color:var(--acc)}
+.rec .by{color:var(--mut);font-size:14px}
+.rec p{margin:0}
+.rec .because{display:flex;flex-wrap:wrap;gap:6px;font-size:13px}
+.rec .because span{background:var(--chip);border-radius:999px;padding:2px 10px}
+.rec .where{font-size:14px;border-left:3px solid var(--acc2);padding-left:10px}
+.rec .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:6px}
+.rec .fb button[aria-pressed=true]{background:var(--acc2);border-color:var(--acc2);color:#fff}
+.rec.nope{opacity:.5}
+.btn.svc{border-color:var(--acc2);color:var(--acc2)}
+.lgh{grid-column:1/-1;margin:10px 0 0;font-size:20px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.art{position:relative;height:120px;margin:-16px -16px 4px;border-radius:17px 17px 0 0;overflow:hidden;background:linear-gradient(135deg,hsl(var(--h) 70% 42%),hsl(calc(var(--h) + 50) 65% 22%));color:#fff;display:flex;align-items:flex-end;padding:12px 14px}
+.art b{position:absolute;right:10px;top:-14px;font:800 92px/1 Archivo,sans-serif;opacity:.22;letter-spacing:-4px}
+.art span{font:800 20px/1.1 Archivo,sans-serif;text-shadow:0 1px 8px rgba(0,0,0,.35);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.art::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.06) 0 2px,transparent 2px 14px)}
+.k-music .art,.art.k-music,.art.k-podcast,.art.k-audiobook{border-radius:17px 17px 0 0}
+.art.has-img{background-size:cover;background-position:center 25%;height:170px}
+.art.has-img::after{background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.75))}
+.art.has-img b{display:none}
+.art span{position:relative;z-index:1}
+.rec.swap{justify-content:center;opacity:.8}
+.rec.fresh{border-color:var(--acc2);box-shadow:0 0 0 1px var(--acc2)}
+.empty{border:2px dashed var(--line);border-radius:18px;padding:28px;color:var(--mut);text-align:center}
+.src-links{font-size:13px;color:var(--mut)}
+.prog{height:6px;background:var(--chip);border-radius:9px;overflow:hidden}
+.prog i{display:block;height:100%;width:30%;background:var(--acc);border-radius:9px;animation:sl 1.2s ease-in-out infinite}
+@keyframes sl{0%{margin-left:-30%}100%{margin-left:100%}}
+@media(prefers-reduced-motion:reduce){.prog i{animation:none;width:100%}}
+.badge{background:var(--acc);color:#fff;border-radius:999px;font-size:12px;padding:1px 8px}
+.using{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;color:var(--mut)}
+.using .u{border-radius:999px;padding:3px 11px;color:#fff;font-size:13px;font-weight:600}
+.using button{min-height:34px;font-size:14px}
+#scrim{position:fixed;inset:0;background:rgba(10,8,14,.5);z-index:20}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,100%);background:var(--bg);border-left:1px solid var(--line);z-index:21;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(0,0,0,.25)}
+#drawer[hidden]{display:none}
+.dhead{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid var(--line)}.dhead>div{flex:1;min-width:0}#closeConn{flex:none;align-self:center;margin:0}
+.dlist{overflow-y:auto;padding:6px 18px 24px;flex:1 1 auto;min-height:0}
+#sources{display:flex;flex-direction:column;gap:8px}
+.grp{font-size:13px;font-family:Inter,sans-serif;font-weight:600;color:var(--mut);margin:12px 0 2px}
+.svc{flex:none;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.svc summary{display:flex;align-items:center;gap:12px;padding:10px 12px;cursor:pointer;list-style:none;min-height:56px}
+.svc summary::-webkit-details-marker{display:none}
+.svc .ic{flex:none;width:36px;height:36px;border-radius:10px;color:#fff;display:grid;place-items:center;font:800 14px Archivo,sans-serif}
+.svc .nm{flex:1;font-weight:600;display:flex;flex-direction:column;line-height:1.25}
+.svc .nm small{font-weight:400;color:var(--mut);font-size:13px}
+.svc .st{font-size:13px;font-weight:600;border-radius:999px;padding:3px 10px;border:1px solid var(--line)}
+.svc .st.ok{background:var(--acc2);border-color:var(--acc2);color:#fff}
+.svc[open] summary{border-bottom:1px solid var(--line)}
+.svc .body{padding:12px;display:grid;gap:10px}
+.svc .how{margin:0;font-size:14px;color:var(--mut)}
+.svc .how a{color:var(--ink)}
+.svc .chips span{background:var(--chip);border-radius:999px;padding:2px 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.svc .row{display:flex;flex-wrap:wrap;gap:8px}
+.svc label.btn{cursor:pointer}
+.svc .paste textarea,.svc .paste select{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.svc .paste:not(.on),.svc .msg:empty{display:none!important}
+.uimp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.uimp label{color:var(--ink);font-weight:600}
+.uimp .how{grid-column:1/-1}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:14px;text-align:center;color:var(--mut);font-size:14px;margin-top:10px}
+.drop.over{border-color:var(--acc);background:var(--chip)}
+.drop b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}
+.drop .row{justify-content:center;margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.btn.go{background:var(--acc);border-color:var(--acc);color:#fff}
+footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
+.hist{display:grid;gap:6px;font-size:14px}
+.hist span{color:var(--mut)}
+#ptr{position:fixed;top:0;left:50%;z-index:30;transform:translate(-50%,-60px);padding:8px 16px;border-radius:999px;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:14px;font-weight:600;pointer-events:none;opacity:0;transition:transform .2s,opacity .2s;display:flex;align-items:center;gap:8px}
+#ptr .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);border-top-color:currentColor;transition:transform .1s}
+#ptr.ready .spin,#ptr.going .spin{border-top-color:var(--acc,currentColor)}
+#ptr.going .spin{animation:ptrspin .8s linear infinite}
+@keyframes ptrspin{to{transform:rotate(360deg)}}
+html,body{overscroll-behavior-y:contain}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="top">
+    <div>
+      <h1>Cross Threads</h1>
+      <p>Connect what you already listen to, watch, play and read. Cross Threads reads your taste across all of it and suggests what to try next, with where to find it in Australia.</p>
+    </div>
+    <a class="btn" href="#mylist" id="listBtn">My list <span id="listCount" class="badge">0</span></a>
+    <button id="openConn" aria-haspopup="dialog" aria-controls="drawer">Connections <span id="connCount" class="badge">0</span></button>
+  </div>
+</header>
+
+<section aria-labelledby="askH" style="padding-top:4px">
+  <div class="ask">
+    <h2 id="askH">What do you want next?</h2>
+    <div class="using" id="using"></div>
+    <div class="kinds" id="kinds"></div>
+    <div class="opts">
+      <label>Anything in particular? (optional)
+        <input type="text" id="note" placeholder="e.g. short anime I can finish in a weekend, co-op games, chill albums">
+      </label>
+      <label>Your city, for gigs (optional)
+        <input type="text" id="city" placeholder="e.g. Sydney">
+      </label>
+      <label>How many
+        <select id="count"><option>8</option><option selected>12</option><option>20</option></select>
+      </label>
+    </div>
+    <label class="chk" id="webWrap"><input type="checkbox" id="web" checked> Check where to watch, play or buy it in Australia (searches the web, a bit slower)</label>
+    <label id="codeWrap" hidden>Access code (ask the person who shared this site)
+      <input type="text" id="code" autocomplete="off">
+    </label>
+    <div><button class="go" id="go">Get recommendations</button></div>
+    <div id="busy" hidden><div class="prog"><i></i></div><p class="msg" id="busyMsg"></p></div>
+    <p class="msg" id="askMsg"></p>
+  </div>
+</section>
+
+<section aria-labelledby="recH" id="recSec">
+  <h2 id="recH">Picked for you</h2>
+  <p class="summary" id="summary"></p>
+  <div class="tabs" id="tabs"></div>
+  <div class="recs" id="recs"></div>
+</section>
+
+<section aria-labelledby="listH" id="mylist">
+  <h2 id="listH">My list</h2>
+  <p class="src-links">Things you want to get to. Saved picks stay here after new batches come in.</p>
+  <div class="tabs" id="listTabs"></div>
+  <div class="recs" id="listItems"></div>
+</section>
+
+<section aria-labelledby="fbH">
+  <h3 id="fbH">Your reactions so far</h3>
+  <p class="src-links">These feed back into your next batch: loved picks steer it, seen ones and nopes are never suggested again.</p>
+  <div class="hist" id="hist"></div>
+</section>
+
+<div id="scrim" hidden></div>
+<aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="srcH" hidden>
+  <div class="dhead">
+    <div><h2 id="srcH">Connections</h2><p class="src-links" style="margin:4px 0 0">Connect or add your history from each service. The more you add, the sharper the picks.</p></div>
+    <button id="closeConn" aria-label="Close connections">Close</button>
+  </div>
+  <div class="dlist">
+    <div class="drop" id="drop"><b>Drop any export file here</b>Netflix, Letterboxd, Goodreads, MyAnimeList, YouTube or Spotify files, and Cross Threads works out which is which.
+      <div class="row"><label class="btn sm go">Choose files<input type="file" id="anyFile" multiple accept=".csv,.json,.xml,.txt" hidden></label><button class="sm" data-a="pasteany">Paste a list instead</button></div>
+      <p class="msg" id="dropMsg"></p>
+    </div>
+    <div id="sources"></div>
+  </div>
+  <p class="msg" id="storeMsg" style="color:var(--mut)"></p>
+</aside>
+<footer>Your sources, list and reactions are saved only in this browser, on this device. Clearing your browsing data removes them. Recommendations are written by Claude; availability in Australia changes often, so check the link before you pay for anything.</footer>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KINDS=[['anime','Anime'],['tv','TV shows'],['film','Films'],['game','Games'],['music','Music'],['book','Books'],['podcast','Podcasts'],['audiobook','Audiobooks'],['manga','Manga & light novels'],['youtube','YouTube channels'],['gig','Gigs in Australia'],['boardgame','Board games']];
+const KL={anime:'Anime',tv:'TV show',film:'Film',game:'Game',music:'Music',book:'Book',podcast:'Podcast',audiobook:'Audiobook',manga:'Manga',youtube:'YouTube channel',gig:'Gig',boardgame:'Board game'};
+const SOURCES=[
+ {id:'spotify',name:'Spotify',how:'Log in with Spotify to read your top artists and songs (all time and recent), liked songs, saved albums, followed artists and podcasts.',act:'connect'},
+ {id:'spotifydata',name:'Spotify data download',how:'No login needed. In Spotify go to <a href="https://www.spotify.com/au/account/privacy/" target="_blank" rel="noopener">Account, Privacy</a> and request your data (the extended streaming history covers every year). When the email arrives, unzip it and upload all the .json files here at once.',act:'json',multi:true},
+ {id:'netflix',name:'Netflix',how:'Go to <a href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener">Viewing activity</a>, scroll down, choose Download all, then upload the CSV here.',act:'csv'},
+ {id:'crunchyroll',name:'Crunchyroll',how:'Open your <a href="https://www.crunchyroll.com/history" target="_blank" rel="noopener">watch history</a> (and Crunchylists), select all the text on the page, copy and paste it here.',act:'paste'},
+ {id:'steam',user:{svc:'steam',need:'steam',label:'Steam profile link or custom name',ph:'e.g. steamcommunity.com/id/yourname',tip:'Your profile and game details must be public (Steam, Edit profile, Privacy settings).'},name:'Steam',how:'Open your <a href="https://steamcommunity.com/my/games/?tab=all" target="_blank" rel="noopener">games list</a> sorted by playtime, select all, copy and paste it here.',act:'paste'},
+ {id:'letterboxd',user:{svc:'letterboxd',label:'Letterboxd username',ph:'e.g. yourname',tip:'Quick, but only your 50 most recent diary entries. Upload the export below for everything.'},name:'Letterboxd',how:'Export from <a href="https://letterboxd.com/settings/data/" target="_blank" rel="noopener">Settings, Data</a>, then upload ratings.csv or watched.csv.',act:'csv'},
+ {id:'goodreads',user:{svc:'goodreads',label:'Goodreads profile link',ph:'e.g. goodreads.com/user/show/12345-yourname',tip:'Your profile must be public. Imports your Read shelf with ratings.'},name:'Goodreads',how:'Export from <a href="https://www.goodreads.com/review/import" target="_blank" rel="noopener">Import and export</a>, then upload the CSV.',act:'csv'},
+ {id:'mal',user:{svc:'anilist',label:'AniList username',ph:'e.g. yourname',tip:'Imports your whole anime and manga lists with scores. On MyAnimeList? Use the export below.'},name:'MyAnimeList / AniList',how:'MyAnimeList: <a href="https://myanimelist.net/panel.php?go=export" target="_blank" rel="noopener">export your anime and manga lists</a> and upload the .xml (unzip the .gz first). AniList: open your anime or manga list page, select all, copy and paste.',act:'xml',also:'paste'},
+ {id:'youtube',name:'YouTube',how:'In <a href="https://takeout.google.com/" target="_blank" rel="noopener">Google Takeout</a>, choose only YouTube, set history format to JSON, then upload watch-history.json. Or paste channel names.',act:'json',also:'paste'},
+ {id:'lastfm',user:{svc:'lastfm',need:'lastfm',label:'Last.fm username',ph:'e.g. yourname',tip:'Imports your top 1,000 artists of all time.'},name:'Last.fm',how:'Open your <a href="https://www.last.fm/" target="_blank" rel="noopener">Last.fm</a> Library, Artists tab, set to All time, then select all, copy and paste. A lastfm-to-csv export also works.',act:'csv',also:'paste'},
+ {id:'trakt',name:'Trakt',how:'Export from <a href="https://trakt.tv/settings/data" target="_blank" rel="noopener">Settings, Data</a> and upload a CSV, or paste your history or ratings page.',act:'csv',also:'paste'},
+ {id:'consoles',name:'PlayStation, Xbox & Switch',how:'Open your game library or trophies/achievements list on the console site or app, select all, copy and paste.',act:'paste'},
+ {id:'other',name:'Anything else',how:'Stan, Binge, Disney+, Prime, YouTube, PlayStation, Xbox, Switch, Kindle, podcasts: paste a list or type a few favourites.',act:'paste',kindPick:true}
+];
+let S={sources:{},feedback:[],recs:null,list:[]};let listTab='all';
+let ui={kinds:['anime','tv','film','game','music'],note:'',city:'',count:'12',web:true,tab:'all'};
+let CFG={spotifyClientId:'',accessCode:false};const mcp=null;let canSearch=true;
+
+/* ---------- storage (this browser only) ---------- */
+const LS='crossthreads.v1';
+function lsSave(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){$('storeMsg').textContent='This browser would not save your data (storage full or private mode).'}}
+function lsLoad(){try{const v=JSON.parse(localStorage.getItem(LS)||'null');if(v)S=Object.assign(S,v)}catch(e){}}
+function save(){lsSave()}
+function delDoc(){lsSave()}
+
+/* ---------- server calls ---------- */
+async function api(path,body){
+  const h={'content-type':'application/json'};
+  let code='';try{code=localStorage.getItem('ct.code')||''}catch(e){}
+  if(code)h['x-access-code']=code;
+  const r=await fetch('/api/'+path,{method:'POST',headers:h,body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){if(j.error==='access_code')$('codeWrap').hidden=false;throw {code:j.error||'server'}}
+  return j;
+}
+const errText=e=>({rate_limited:'Too many requests in the last hour. Give it a little while and try again.',access_code:'This site needs an access code. Enter it above and try again.',server_key:'The site is not set up with a working Claude API key yet.',refusal:'Claude declined that one. Try again or change the note.',timeout:'That took too long. Try again, or untick the Australian availability check.'}[e?.code]||'That did not work this time. Try again, or untick the Australian availability check for a faster run.');
+
+/* ---------- sources ---------- */
+function setSource(id,items,extra={}){
+  const seen=new Map();
+  for(const it of items){
+    if(!it||!it.t)continue;
+    const t=String(it.t).trim().slice(0,140);if(!t)continue;
+    const key=(t+'|'+(it.by||'')).toLowerCase();
+    const p=seen.get(key);
+    if(p)p.w=(p.w||1)+(it.w||1);
+    else seen.set(key,{t,by:it.by?String(it.by).slice(0,80):undefined,k:it.k||undefined,w:it.w||1,r:it.r||undefined});
+  }
+  const arr=[...seen.values()].sort((a,b)=>(b.r||0)-(a.r||0)||(b.w||0)-(a.w||0)).slice(0,400);
+  for(const a of arr)for(const k in a)if(a[k]===undefined)delete a[k];
+  S.sources[id]={items:arr,at:Date.now(),...extra};
+  save('src_'+id);renderSources();
+}
+function srcCard(s){
+  const d=S.sources[s.id],n=d?.items?.length||0;
+  const chips=n?d.items.slice(0,12).map(i=>`<span>${esc(i.t)}</span>`).join(''):'';
+  let main='';
+  if(s.act==='connect')main=CFG.spotifyClientId?`<button class="go sm" data-a="spotify">${n?'Refresh from Spotify':spTok()?'Read my Spotify':'Log in with Spotify'}</button>${spTok()?'<button class="sm" data-a="spout">Log out of Spotify</button>':''}`:`<span class="how">Spotify login isn't switched on for this site yet. Use the Spotify data download instead.</span>`;
+  if(s.act==='csv'||s.act==='xml'||s.act==='json'){const ext=s.act;main=`<label class="btn sm go">Upload ${ext.toUpperCase()} file${s.multi?'s':''}<input type="file" accept=".${ext}" data-f="${s.id}" ${s.multi?'multiple':''} hidden></label>`}
+  if(s.also==='paste')main+=`<button class="sm" data-a="paste" data-s="${s.id}">Paste instead</button>`;
+  if(s.act==='paste')main=`<button class="go sm" data-a="paste" data-s="${s.id}">${n?'Paste more':'Paste a list'}</button>`;
+  const kp=s.kindPick?`<select id="kind_${s.id}" aria-label="What kind of things"><option value="">A mix (work it out)</option>${KINDS.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select>`:'';
+  const ini=s.name.replace(/[^A-Za-z]/g,'').slice(0,2);
+  return `<details class="svc" id="card_${s.id}">
+   <summary><span class="ic s-${s.id}">${ini}</span><span class="nm">${s.name}<small>${n?`${n} ${n===1?'thing':'things'} · updated ${new Date(d.at).toLocaleDateString('en-AU',{day:'numeric',month:'short'})}`:'Not added'}</small></span><span class="st${n?' ok':''}">${n?'Added':'Add'}</span></summary>
+   <div class="body">
+    ${s.user&&(!s.user.need||CFG[s.user.need])?`<div class="uimp"><label>${s.user.label}<input type="text" id="u_${s.id}" placeholder="${s.user.ph}" autocomplete="off"></label><button class="go sm" data-a="import" data-s="${s.id}">Import</button><p class="how">${s.user.tip}</p></div><p class="how"><b>Or:</b> ${s.how}</p>`:`<p class="how">${s.how}</p>`}
+    ${n?`<div class="chips">${chips}</div>`:''}
+    <div class="row">${main}${n?`<button class="sm" data-a="clear" data-s="${s.id}">Remove</button>`:''}</div>
+    <div class="paste" id="paste_${s.id}">
+      ${kp}
+      <textarea id="ta_${s.id}" aria-label="Paste ${s.name} list here" placeholder="Paste here…"></textarea>
+      <div class="row"><button class="go sm" data-a="read" data-s="${s.id}">Read this list</button><button class="sm" data-a="cancel" data-s="${s.id}">Cancel</button></div>
+    </div>
+    <p class="msg" id="msg_${s.id}"></p>
+   </div>
+  </details>`;
+}
+function renderSources(){
+  const open=[...document.querySelectorAll('.paste.on')].map(x=>x.id),vals={};
+  open.forEach(id=>{const k=id.slice(6);vals[k]=$('ta_'+k)?.value});
+  const exp=[...document.querySelectorAll('details.svc[open]')].map(x=>x.id);
+  const msgs={};document.querySelectorAll('#sources .msg').forEach(m=>{if(m.textContent)msgs[m.id]=m.textContent});
+  const has=x=>S.sources[x.id]?.items?.length;
+  const on=SOURCES.filter(has),off=SOURCES.filter(x=>!has(x));
+  $('sources').innerHTML=(on.length?`<h3 class="grp">Added</h3>${on.map(srcCard).join('')}`:'')+`<h3 class="grp">${on.length?'Add more':'Add your services'}</h3>${off.map(srcCard).join('')}`;
+  exp.forEach(id=>{const e=$(id);if(e)e.open=true});
+  open.forEach(id=>{const k=id.slice(6);$(id)?.classList.add('on');if($('card_'+k))$('card_'+k).open=true;if($('ta_'+k)&&vals[k])$('ta_'+k).value=vals[k]});
+  for(const id in msgs)if($(id))$(id).textContent=msgs[id];
+  $('connCount').textContent=on.length;
+  $('using').innerHTML=on.length?'Using '+on.map(x=>`<span class="u s-${x.id}">${x.name} ${S.sources[x.id].items.length}</span>`).join('')+'<button data-a="conn">Add more</button>':'Nothing connected yet. <button class="go" data-a="conn">Add your services</button>';
+}
+let lastFocus=null;
+function openConn(){lastFocus=document.activeElement;$('drawer').hidden=false;$('scrim').hidden=false;document.body.style.overflow='hidden';$('closeConn').focus()}
+function closeConn(){$('drawer').hidden=true;$('scrim').hidden=true;document.body.style.overflow='';lastFocus?.focus?.()}
+$('openConn').addEventListener('click',openConn);
+$('closeConn').addEventListener('click',closeConn);
+$('scrim').addEventListener('click',closeConn);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('drawer').hidden)closeConn()});
+const smsg=(id,t)=>{const m=$('msg_'+id);if(m)m.textContent=t};
+
+/* CSV */
+function parseCSV(txt){
+  const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<txt.length;i++){
+    const c=txt[i];
+    if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;
+    else if(c===','){row.push(f);f=''}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}
+    else f+=c;
+  }
+  if(f||row.length){row.push(f);rows.push(row)}
+  const head=(rows.shift()||[]).map(h=>h.replace(/^\uFEFF/,'').trim().toLowerCase());
+  return rows.filter(r=>r.length>1||r[0]).map(r=>Object.fromEntries(head.map((h,i)=>[h,r[i]??''])));
+}
+const EP=/:\s*(season|series|part|volume|vol\.|chapter|book|collection|limited series|episode|miniseries|staffel|temporada)\b/i;
+function readNetflix(rows){
+  const m=new Map();
+  for(const r of rows){
+    const t=r.title||r['title name']||'';if(!t)continue;
+    let name=t,k='film';
+    const i=t.search(EP);
+    if(i>0){name=t.slice(0,i).trim();k='tv'}
+    else if(t.split(': ').length>=3){name=t.split(': ')[0];k='tv'}
+    const p=m.get(name)||{t:name,k,w:0};p.w++;if(k==='tv')p.k='tv';m.set(name,p);
+  }
+  return [...m.values()];
+}
+function readLetterboxd(rows){
+  return rows.map(r=>({t:r.name||r.title,by:r.year||undefined,k:'film',r:r.rating?Math.round(parseFloat(r.rating)*2):undefined})).filter(x=>x.t);
+}
+function readGoodreads(rows){
+  return rows.filter(r=>(r['exclusive shelf']||'read')!=='to-read'||parseInt(r['my rating'])>0)
+    .map(r=>({t:r.title,by:r.author||undefined,k:'book',r:parseInt(r['my rating'])?parseInt(r['my rating'])*2:undefined})).filter(x=>x.t);
+}
+function readMAL(txt){
+  const doc=new DOMParser().parseFromString(txt,'application/xml');
+  const out=[];
+  for(const n of doc.querySelectorAll('anime,manga')){
+    const g=t=>n.querySelector(t)?.textContent?.trim()||'';
+    const isM=n.tagName.toLowerCase()==='manga';
+    const t=g(isM?'manga_title':'series_title');if(!t)continue;
+    const st=g('my_status').toLowerCase(),sc=parseInt(g('my_score'))||0;
+    if(/plan to/.test(st)&&!sc)continue;
+    out.push({t,k:isM?'manga':'anime',r:sc||undefined,w:parseInt(g(isM?'my_read_chapters':'my_watched_episodes'))||1});
+  }
+  return out;
+}
+function readYouTube(txt){
+  const arr=JSON.parse(txt);const m=new Map();
+  for(const v of Array.isArray(arr)?arr:[]){
+    const ch=v?.subtitles?.[0]?.name;if(!ch||v.header==='YouTube Music'&&!ch)continue;
+    const k=v.header==='YouTube Music'?'music':'youtube';
+    const p=m.get(ch)||{t:ch,k,w:0};p.w++;m.set(ch,p);
+  }
+  return [...m.values()].filter(x=>x.w>1||m.size<80);
+}
+function readLastfm(txt){
+  let rows=parseCSV(txt);const m=new Map();
+  // lastfm-to-csv files have no header: artist,album,track,date
+  const hasHead=rows.length&&('artist' in rows[0]);
+  if(!hasHead)rows=parseCSV('artist,album,track,date\n'+txt);
+  for(const r of rows){const a=(r.artist||'').trim();if(!a)continue;const p=m.get(a)||{t:a,by:'artist',k:'music',w:0};p.w++;m.set(a,p)}
+  return [...m.values()];
+}
+function readGeneric(rows){
+  return rows.map(r=>({t:r.title||r.name||r['show title']||r['movie title']||'',by:r.year||undefined,k:/show|episode|tv/i.test(r.type||'')?'tv':/movie|film/i.test(r.type||'')?'film':undefined,r:parseInt(r.rating)||undefined})).filter(x=>x.t);
+}
+async function onFile(id,file){
+  smsg(id,'Reading '+file.name+'…');
+  try{
+    const txt=await file.text();let items;
+    if(id==='mal')items=readMAL(txt);
+    else if(id==='youtube')items=readYouTube(txt);
+    else if(id==='lastfm')items=readLastfm(txt);
+    else{const rows=parseCSV(txt);if(!rows.length)throw new Error('empty');
+      items=id==='netflix'?readNetflix(rows):id==='letterboxd'?readLetterboxd(rows):id==='goodreads'?readGoodreads(rows):readGeneric(rows)}
+    if(!items.length){smsg(id,'That file had no titles I recognised. Check it is the export from '+SOURCES.find(s=>s.id===id).name+'.');return}
+    setSource(id,items);
+    smsg(id,`Added ${S.sources[id].items.length} titles.`);
+  }catch(e){smsg(id,'Could not read that file. Is it the export the card describes?')}
+}
+
+/* Paste → Claude extracts titles */
+async function readPaste(id){
+  const ta=$('ta_'+id),txt=(ta?.value||'').trim();
+  if(!txt){smsg(id,'Paste something first.');return}
+  const kindSel=$('kind_'+id)?.value||'';
+  const hint=id==='mal'?'This is copied from an AniList or MyAnimeList list page: anime and manga titles, maybe with scores and progress. Put any score out of 10 in "r".':id==='youtube'?'These are YouTube channels; use kind "youtube".':id==='lastfm'?'This is a Last.fm library: artist names with scrobble counts. Use kind "music", by "artist", and the scrobble count as "w".':id==='trakt'?'This is a Trakt history or ratings page: TV shows and films. Fold episodes into their show.':id==='consoles'?'These are video games from a PlayStation, Xbox or Switch library; trophy or achievement progress may appear.':id==='steam'?'These are video games from a Steam library; the number of hours played may appear next to each.':id==='crunchyroll'?'This is copied from a Crunchyroll history or watchlist page; titles are anime series, episode names and numbers should be folded into the series.':kindSel?`These are all ${kindSel==='tv'?'TV shows':kindSel+'s'}.`:'This is a mixed list of media the person likes: work out what kind each one is.';
+  const fallback=()=>txt.split(/\n+/).map(l=>l.trim()).filter(l=>l.length>1&&l.length<90).slice(0,200).map(t=>({t,k:kindSel||({steam:'game',consoles:'game',crunchyroll:'anime',mal:'anime',youtube:'youtube',lastfm:'music'}[id])}));
+  let items;
+  smsg(id,'Reading your list…');
+  try{
+    const out=await api('extract',{text:txt.slice(0,24000),hint});
+    items=(out&&Array.isArray(out.items))?out.items.filter(x=>x&&typeof x.t==='string').map(x=>({t:x.t,k:KL[x.k]?x.k:undefined,by:typeof x.by==='string'?x.by:undefined,w:Math.max(1,Math.min(100000,Number(x.w)||1)),r:Number(x.r)>0&&Number(x.r)<=10?Math.round(Number(x.r)):undefined})):null;
+  }catch(e){
+    smsg(id,e?.code==='access_code'?errText(e):'Claude could not read it, so I read it line by line instead.');
+    items=null;
+  }
+  if(!items||!items.length)items=fallback();
+  if(!items.length){smsg(id,'I could not find any titles in that.');return}
+  const prev=S.sources[id]?.items||[];
+  setSource(id,[...prev,...items]);
+  smsg(id,`Added ${items.length} titles.`);
+}
+
+/* ---------- username imports ---------- */
+async function importUser(id){
+  const s=SOURCES.find(x=>x.id===id),v=($('u_'+id)?.value||'').trim();
+  if(!v){smsg(id,'Type your '+s.user.label.toLowerCase()+' first.');return}
+  smsg(id,'Importing…');
+  try{
+    const out=await api('import',{service:s.user.svc,user:v});
+    const items=(out.items||[]).filter(x=>x&&typeof x.t==='string').map(x=>({t:x.t,k:KL[x.k]?x.k:undefined,by:typeof x.by==='string'?x.by:undefined,w:Number(x.w)||1,r:Number(x.r)||undefined}));
+    setSource(id,[...(S.sources[id]?.items||[]),...items],Array.isArray(out.artists)?{artists:out.artists.filter(a=>typeof a==='string').slice(0,2000)}:{});
+    smsg(id,`Imported ${items.length} titles.${out.note?' '+out.note:''}`);
+  }catch(e){
+    smsg(id,{not_found:'Could not find that account. Check the spelling or paste your profile link.',private:'That profile is private. Make it public, or use the other option below.',need_link:'Paste the link to your profile page (it has a number in it).',not_enabled:'This import is not switched on for this site yet.',rate_limited:errText(e)}[e?.code]||'The service did not answer. Try again in a minute, or use the other option below.');
+  }
+}
+/* ---------- drop anything: work out what each file is ---------- */
+function sniff(name,txt){
+  const n=name.toLowerCase();
+  if(n.endsWith('.xml')||/^\s*<\?xml|<myanimelist>/i.test(txt.slice(0,500)))return /<myanimelist>|<series_title>|<manga_title>/i.test(txt)?'mal':null;
+  if(n.endsWith('.json')){
+    try{const d=JSON.parse(txt);
+      if(Array.isArray(d)){const x=d.find(y=>y&&typeof y==='object')||{};
+        if('master_metadata_album_artist_name' in x||'artistName' in x||'msPlayed' in x||'ms_played' in x||'podcastName' in x)return 'spotifydata';
+        if(x.header==='YouTube'||x.header==='YouTube Music'||'titleUrl' in x)return 'youtube';}
+      else if(d&&(Array.isArray(d.tracks)||Array.isArray(d.artists)))return 'spotifydata';
+    }catch(e){}
+    return null;
+  }
+  const head=(txt.split(/\r?\n/)[0]||'').replace(/^\uFEFF/,'').toLowerCase();
+  if(/letterboxd uri/.test(head))return 'letterboxd';
+  if(/exclusive shelf|my rating|bookshelves/.test(head))return 'goodreads';
+  if(/^"?title"?\s*,\s*"?date"?\s*$/.test(head))return 'netflix';
+  if(/^(artist|"artist")?,/.test(head)&&!/title/.test(head))return 'lastfm';
+  if(/title|name/.test(head))return 'trakt';
+  return null;
+}
+async function routeFiles(files){
+  const m=$('dropMsg');m.textContent='Reading…';
+  const spot=[],done=[],skipped=[];
+  for(const f of files){
+    let txt='';try{txt=await f.text()}catch(e){}
+    const id=sniff(f.name,txt);
+    if(id==='spotifydata'){spot.push(f);continue}
+    if(!id){skipped.push(f.name);continue}
+    await onFile(id,f);done.push(SOURCES.find(x=>x.id===id).name);
+  }
+  if(spot.length){await readSpotifyData(spot);done.push('Spotify')}
+  m.textContent=(done.length?`Added from ${[...new Set(done)].join(', ')}.`:'')+(skipped.length?` I could not tell what ${skipped.join(', ')} ${skipped.length>1?'are':'is'}. Try its own card below, or paste it as a list.`:'');
+}
+
+/* ---------- Spotify: log in (PKCE, no secret) ---------- */
+const SP_SCOPES='user-top-read user-follow-read user-read-recently-played user-library-read';
+const spRedirect=()=>location.origin+'/';
+function spTok(){try{return JSON.parse(localStorage.getItem('ct.sp')||'null')}catch(e){return null}}
+function spSet(t){try{t?localStorage.setItem('ct.sp',JSON.stringify(t)):localStorage.removeItem('ct.sp')}catch(e){}}
+const b64url=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function spLogin(){
+  const v=b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const ch=b64url(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  const st=b64url(crypto.getRandomValues(new Uint8Array(12)));
+  sessionStorage.setItem('ct.sp.v',v);sessionStorage.setItem('ct.sp.s',st);
+  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({response_type:'code',client_id:CFG.spotifyClientId,scope:SP_SCOPES,code_challenge_method:'S256',code_challenge:ch,redirect_uri:spRedirect(),state:st});
+}
+async function spTokenCall(params){
+  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:CFG.spotifyClientId,...params})});
+  if(!r.ok)throw new Error('token '+r.status);
+  const j=await r.json();
+  const old=spTok()||{};
+  spSet({a:j.access_token,r:j.refresh_token||old.r,exp:Date.now()+(j.expires_in||3600)*1000});
+}
+async function spFinish(){
+  const p=new URLSearchParams(location.search);
+  if(!p.has('code')&&!p.has('error'))return false;
+  history.replaceState(null,'',location.pathname);
+  if(p.get('error')){openConn();$('card_spotify').open=true;smsg('spotify','Spotify login was cancelled.');return false}
+  if(p.get('state')!==sessionStorage.getItem('ct.sp.s'))return false;
+  try{await spTokenCall({grant_type:'authorization_code',code:p.get('code'),redirect_uri:spRedirect(),code_verifier:sessionStorage.getItem('ct.sp.v')||''});return true}
+  catch(e){openConn();$('card_spotify').open=true;smsg('spotify','Spotify login did not finish. If you are not on the site owner\'s list of Spotify users, use the data download instead.');return false}
+}
+async function spAccess(){
+  const t=spTok();if(!t)return null;
+  if(t.exp>Date.now()+60000)return t.a;
+  if(!t.r){spSet(null);return null}
+  try{await spTokenCall({grant_type:'refresh_token',refresh_token:t.r});return spTok().a}catch(e){spSet(null);return null}
+}
+async function spGet(path){
+  const a=await spAccess();if(!a)throw {code:'login'};
+  const r=await fetch('https://api.spotify.com/v1'+path,{headers:{authorization:'Bearer '+a}});
+  if(r.status===401){spSet(null);throw {code:'login'}}
+  if(r.status===403)throw {code:'forbidden'};
+  if(!r.ok)throw {code:'http'};
+  return r.json();
+}
+async function spotify(){
+  const id='spotify';
+  if(!CFG.spotifyClientId){smsg(id,'Spotify login is not switched on for this site.');return}
+  if(!await spAccess()){spLogin();return}
+  smsg(id,'Reading your Spotify…');
+  const tracks=[],artists=new Map(),shows=[];
+  const addA=(n,w)=>{if(n)artists.set(n,(artists.get(n)||0)+w)};
+  const addT=(t,w)=>{if(!t?.name)return;const by=(t.artists||[]).map(a=>a.name);tracks.push({t:t.name,by:by.join(', '),k:'music',w});by.forEach(a=>addA(a,Math.max(1,w/3)))};
+  let forbidden=false;
+  const safe=async(label,fn)=>{smsg(id,`Reading ${label}…`);try{await fn()}catch(e){if(e?.code==='forbidden')forbidden=true;if(e?.code==='login')throw e}};
+  try{
+    for(const [range,w] of [['long_term',6],['medium_term',4],['short_term',3]]){
+      await safe('your top artists',async()=>{const d=await spGet(`/me/top/artists?time_range=${range}&limit=50`);(d.items||[]).forEach((a,i)=>addA(a.name,w*(50-i)/10))});
+      await safe('your top songs',async()=>{const d=await spGet(`/me/top/tracks?time_range=${range}&limit=50`);(d.items||[]).forEach((t,i)=>addT(t,w*(50-i)/25))});
+    }
+    await safe('artists you follow',async()=>{let after='';for(let p=0;p<8;p++){const d=await spGet('/me/following?type=artist&limit=50'+(after?'&after='+after:''));(d.artists?.items||[]).forEach(a=>addA(a.name,4));after=d.artists?.cursors?.after;if(!after)break}});
+    await safe('your liked songs',async()=>{for(let p=0;p<20;p++){const d=await spGet(`/me/tracks?limit=50&offset=${p*50}`);(d.items||[]).forEach(x=>(x.track?.artists||[]).forEach(a=>addA(a.name,1)));if(!d.next)break}});
+    await safe('your saved albums',async()=>{for(let p=0;p<6;p++){const d=await spGet(`/me/albums?limit=50&offset=${p*50}`);(d.items||[]).forEach(x=>{const al=x.album;if(!al)return;(al.artists||[]).forEach(a=>addA(a.name,2));tracks.push({t:al.name,by:(al.artists||[]).map(a=>a.name).join(', '),k:'music',w:3})});if(!d.next)break}});
+    await safe('recent plays',async()=>{const d=await spGet('/me/player/recently-played?limit=50');(d.items||[]).forEach(x=>addT(x.track,1))});
+    await safe('your podcasts',async()=>{const d=await spGet('/me/shows?limit=50');(d.items||[]).forEach(x=>x.show?.name&&shows.push({t:x.show.name,by:x.show.publisher||undefined,k:'podcast',w:3}))});
+  }catch(e){if(e?.code==='login'){smsg(id,'Your Spotify login ran out. Press the button again to log back in.');renderSources();return}}
+  const artistItems=[...artists.entries()].sort((a,b)=>b[1]-a[1]).slice(0,80).map(([t,w])=>({t,by:'artist',k:'music',w:Math.round(w)+100}));
+  const allArtists=[...artists.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]).slice(0,2000);
+  const items=[...artistItems,...shows,...tracks.sort((a,b)=>b.w-a.w).slice(0,150)];
+  if(!items.length){smsg(id,forbidden?'Spotify refused access. This site\'s Spotify app only allows the people its owner has added; use the data download instead.':'Spotify had nothing to read yet.');return}
+  setSource(id,items,{artists:allArtists});
+  smsg(id,`Added ${allArtists.length} artists, ${tracks.length} songs and albums${shows.length?` and ${shows.length} podcasts`:''}.`);
+}
+
+/* ---------- Spotify data download (no login) ---------- */
+async function readSpotifyData(files){
+  const id='spotifydata';
+  smsg(id,`Reading ${files.length} file${files.length>1?'s':''}…`);
+  const ms=new Map(),tr=new Map(),pods=new Map();
+  const add=(m,k,v)=>{if(k)m.set(k,(m.get(k)||0)+v)};
+  let rows=0;
+  for(const f of files){
+    if(!/\.json$/i.test(f.name))continue;
+    let d;try{d=JSON.parse(await f.text())}catch(e){continue}
+    if(Array.isArray(d)){
+      for(const x of d){
+        if(!x||typeof x!=='object')continue;
+        const a=x.master_metadata_album_artist_name||x.artistName, t=x.master_metadata_track_name||x.trackName;
+        const m=Number(x.ms_played??x.msPlayed)||0;
+        const pod=x.episode_show_name||x.podcastName;
+        if(a){add(ms,a,m);if(t)add(tr,t+'\u0000'+a,m);rows++}
+        else if(pod){add(pods,pod,m);rows++}
+      }
+    }else if(d&&typeof d==='object'){
+      for(const x of d.tracks||[]){add(ms,x.artist,60000);rows++}
+      for(const x of d.artists||[])add(ms,x.name,120000);
+      for(const x of d.shows||[])add(pods,x.name,600000);
+    }
+  }
+  if(!ms.size&&!pods.size){smsg(id,'Those files had no listening history I recognised. Upload the .json files from inside the zip.');return}
+  const mins=v=>Math.max(1,Math.round(v/60000));
+  const top=[...ms.entries()].sort((a,b)=>b[1]-a[1]);
+  const items=[
+    ...top.slice(0,80).map(([t,v])=>({t,by:'artist',k:'music',w:mins(v)+100})),
+    ...[...pods.entries()].sort((a,b)=>b[1]-a[1]).slice(0,25).map(([t,v])=>({t,k:'podcast',w:mins(v)})),
+    ...[...tr.entries()].sort((a,b)=>b[1]-a[1]).slice(0,120).map(([k,v])=>{const [t,a]=k.split('\u0000');return {t,by:a,k:'music',w:mins(v)}})
+  ];
+  setSource(id,items,{artists:top.map(x=>x[0]).slice(0,2000)});
+  smsg(id,`Read ${rows.toLocaleString('en-AU')} plays: ${ms.size.toLocaleString('en-AU')} artists${pods.size?` and ${pods.size} podcasts`:''}.`);
+}
+
+/* ---------- recommendations ---------- */
+const normT=t=>String(t||'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,'');
+function knownArtists(){
+  const k=new Set();
+  for(const d of Object.values(S.sources||{})){
+    for(const a of d.artists||[])k.add(normT(a));
+    for(const i of d.items||[]){
+      if(i.k!=='music')continue;
+      if(i.by==='artist')k.add(normT(i.t));
+      else if(i.by&&i.by!=='podcast')i.by.split(/,\s*/).forEach(a=>k.add(normT(a)));
+    }
+  }
+  k.delete('');return k;
+}
+function artistNames(){
+  const out=new Map();
+  for(const d of Object.values(S.sources||{})){
+    for(const a of d.artists||[])out.set(normT(a),a);
+    for(const i of d.items||[])if(i.k==='music'&&i.by==='artist')out.set(normT(i.t),i.t);
+  }
+  return [...out.values()];
+}
+function isKnown(r){
+  if(r.kind!=='music')return false;
+  const k=knownArtists();
+  return [r.creator,r.title].some(x=>x&&String(x).split(/,\s*|\s+&\s+|\s+and\s+/i).some(a=>k.has(normT(a))));
+}
+function tasteText(){
+  const lines=[];
+  for(const s of SOURCES){
+    const d=S.sources[s.id];if(!d?.items?.length)continue;
+    const top=d.items.slice(0,s.id==='spotify'?70:60);
+    lines.push(`## ${s.name}\n`+top.map(i=>`- ${i.t}${i.by?` (${i.by})`:''}${i.k?` [${i.k}]`:''}${i.r?` rated ${i.r}/10`:''}${i.w>1?` x${i.w>100?i.w-100:i.w}`:''}`).join('\n'));
+  }
+  return lines.join('\n\n');
+}
+function fbText(){
+  const g=v=>S.feedback.filter(f=>f.v===v).map(f=>f.t).slice(-60).join('; ');
+  return `Loved suggestions: ${g('love')||'none yet'}\nAlready seen/played (do not suggest): ${g('seen')||'none'}\nNot for me (do not suggest, and avoid close lookalikes): ${g('nope')||'none'}\nAlready on their to-watch/play list (do not suggest again, but these show what they are keen on): ${(S.list||[]).map(x=>x.title).slice(-60).join('; ')||'none'}`;
+}
+async function recommend(){
+  const taste=tasteText();
+  if(!taste){$('askMsg').textContent='Add at least one service first: connect Spotify, upload an export or paste a list.';openConn();return}
+  if(!ui.kinds.length){$('askMsg').textContent='Pick at least one kind of thing to get.';return}
+  $('askMsg').textContent='';
+  const web=ui.web&&canSearch;
+  $('go').disabled=true;$('busy').hidden=false;
+  $('busyMsg').textContent=web?'Reading your taste and checking what is available in Australia. This can take a minute…':'Reading your taste…';
+  const already=(S.recs?.items||[]).map(r=>r.title).join('; ');
+  try{
+    const out=await api('recommend',recBody(+ui.count+(ui.kinds.includes('music')?3:0),ui.kinds,already,web));
+    const recs=(out?.recs||[]).filter(r=>r&&typeof r.title==='string').map(normRec).filter(r=>!isKnown(r));
+    if(!recs.length)throw {code:'empty'};
+    recs.splice(+ui.count);
+    S.recs={at:Date.now(),summary:typeof out.summary==='string'?out.summary.slice(0,500):'',items:recs,web};
+    ui.tab='all';
+    await linkSpotify(recs);
+    save('recs');renderRecs();
+    $('recSec').scrollIntoView({behavior:'smooth'});
+    const inLib=recs.filter(r=>r.saved);
+    if(inLib.length){
+      for(const r of inLib)if(!fbOf(r.title))S.feedback.push({t:r.title,k:r.kind,v:'seen',at:Date.now()});
+      save('feedback');renderHist();
+      inLib.forEach(r=>replaceRec(r));
+    }
+  }catch(e){
+    $('askMsg').textContent=errText(e);
+  }finally{$('go').disabled=false;$('busy').hidden=true}
+}
+function normRec(r){return {
+  title:String(r.title).slice(0,140),kind:KL[r.kind]?r.kind:'film',creator:typeof r.creator==='string'?r.creator.slice(0,100):'',year:String(r.year??'').slice(0,12),
+  vibe:typeof r.vibe==='string'?r.vibe.slice(0,80):'',why:typeof r.why==='string'?r.why.slice(0,500):'',
+  because:Array.isArray(r.because)?r.because.filter(x=>typeof x==='string').slice(0,3).map(x=>x.slice(0,80)):[],
+  where:typeof r.where==='string'?r.where.slice(0,300):'',
+  links:Array.isArray(r.links)?r.links.filter(l=>l&&typeof l.service==='string').slice(0,5).map(l=>({service:l.service.slice(0,30),url:typeof l.url==='string'?l.url.slice(0,400):''})):[]}}
+function recBody(n,kinds,already,web,replaces){
+  return {n,kinds,note:ui.note,city:ui.city,web,taste:tasteText(),feedback:fbText(),already:already.slice(0,4000),
+    artists:(kinds.includes('music')||kinds.includes('gig'))?artistNames().join('; ').slice(0,12000):'',replaces:replaces||'',
+    today:new Date().toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'})};
+}
+/* replace one card with a fresh pick */
+const pending=new Set();
+async function getSample(){return true}
+async function replaceRec(r){
+  if(!S.recs||pending.has(r))return;
+  delete r.failed;
+  pending.add(r);renderRecs();
+  if(!await getSample()){pending.delete(r);r.failed=true;renderRecs();return}
+  const web=!!S.recs.web&&canSearch;
+  const norm=t=>clean(t).toLowerCase().replace(/[^a-z0-9]+/g,'');
+  const exList=[...S.recs.items.map(x=>x.title),...S.feedback.map(f=>f.t),...(S.list||[]).map(x=>x.title)];
+  const ex=new Set(exList.map(norm));
+  const mine=S.sources&&Object.values(S.sources).flatMap(d=>(d.items||[]).map(i=>norm(i.t)));
+  for(const m of mine||[])ex.add(m);
+  try{
+    let nr=null;
+    for(let attempt=0;attempt<2&&!nr;attempt++){
+      const out=await api('recommend',recBody(4,[r.kind],exList.join('; '),web&&attempt===0,r.title));
+      nr=(out?.recs||[]).filter(x=>x&&typeof x.title==='string').map(normRec).find(x=>!ex.has(norm(x.title))&&!isKnown(x))||null;
+    }
+    if(!nr)throw {code:'empty'};
+    nr.fresh=true;
+    await linkSpotify([nr],true);
+    const i=S.recs.items.indexOf(r);
+    if(i>=0)S.recs.items[i]=nr;else S.recs.items.push(nr);
+    save('recs');
+  }catch(e){r.failed=true}
+  finally{pending.delete(r);renderRecs()}
+}
+async function linkSpotify(recs,quiet){
+  if(!(await spAccess()))return;
+  const music=recs.filter(r=>r.kind==='music'||r.kind==='podcast').slice(0,12);
+  if(!music.length)return;
+  if(!quiet)$('busyMsg').textContent='Finding them on Spotify…';
+  await Promise.all(music.map(async m=>{
+    try{
+      const artistOnly=m.kind==='music'&&(!m.creator||m.creator===m.title);
+      const type=m.kind==='podcast'?'show':artistOnly?'artist':'album';
+      const q=type==='album'?`album:${clean(m.title)} artist:${m.creator}`:clean(m.title);
+      const d=await spGet(`/search?type=${type}&limit=1&market=AU&q=${encodeURIComponent(q)}`);
+      const e=(d[type+'s']?.items||[])[0];
+      const u=e?.external_urls?.spotify;
+      if(typeof u==='string'&&u.startsWith('https://open.spotify.com/')){m.sp=u;const im=e.images?.[0]?.url;if(typeof im==='string'&&im.startsWith('https://'))m.img=im}
+    }catch(e){}
+  }));
+}
+const clean=t=>String(t).replace(/\s*[\(\[][^\)\]]*[\)\]]/g,'').replace(/[:,\-–]\s*(deluxe|perfect|collector'?s?|omnibus|complete|definitive|special|anniversary|remastered|box set)\b.*$/i,'').replace(/\s+(deluxe|perfect|collector'?s|omnibus|definitive|complete|special|anniversary)\s+edition.*$/i,'').replace(/\s+(vol\.?|volume|book)\s*\d+.*$/i,'').trim()||String(t);
+const SVC=[
+ [/crunchyroll/i,'crunchyroll.com',q=>'https://www.crunchyroll.com/search?q='+q],
+ [/netflix/i,'netflix.com',q=>'https://www.netflix.com/search?q='+q],
+ [/prime|amazon video/i,'primevideo.com',q=>'https://www.primevideo.com/search/ref=atv_nb_sr?phrase='+q],
+ [/apple ?tv|itunes/i,'apple.com',q=>'https://tv.apple.com/au/search?term='+q],
+ [/youtube/i,'youtube.com',q=>'https://www.youtube.com/results?search_query='+q],
+ [/steam/i,'steampowered.com',q=>'https://store.steampowered.com/search/?term='+q],
+ [/kindle|amazon/i,'amazon.com.au',q=>'https://www.amazon.com.au/s?k='+q],
+ [/audible/i,'audible.com.au',q=>'https://www.audible.com.au/search?keywords='+q],
+ [/booktopia/i,'booktopia.com.au',q=>'https://www.booktopia.com.au/search.ep?keywords='+q],
+ [/spotify/i,'spotify.com',q=>'https://open.spotify.com/search/'+q],
+ [/ticketmaster/i,'ticketmaster.com.au',q=>'https://www.ticketmaster.com.au/search?q='+q],
+ [/stan\b/i,'stan.com.au'],[/binge/i,'binge.com.au'],[/disney/i,'disneyplus.com'],[/iview|abc/i,'abc.net.au'],[/sbs/i,'sbs.com.au'],
+ [/paramount/i,'paramountplus.com'],[/hidive/i,'hidive.com'],[/foxtel/i,'foxtel.com.au'],[/kayo/i,'kayosports.com.au'],[/7plus/i,'7plus.com.au'],[/9now/i,'9now.com.au'],[/10 ?play/i,'10play.com.au'],
+ [/playstation|psn/i,'playstation.com'],[/xbox|game pass/i,'xbox.com'],[/nintendo|eshop|switch/i,'nintendo.com'],[/epic/i,'epicgames.com'],[/gog/i,'gog.com'],
+ [/dymocks/i,'dymocks.com.au'],[/kinokuniya/i,'kinokuniya.com'],[/angus/i,'angusrobertson.com.au'],[/qbd/i,'qbd.com.au'],[/ticketek/i,'ticketek.com.au'],[/moshtix/i,'moshtix.com.au'],[/oztix/i,'oztix.com.au'],
+ [/gameology/i,'gameology.com.au'],[/advent/i,'adventgames.com.au'],[/mr ?toys/i,'mrtoys.com.au']
+];
+function svcLink(l,r){
+  const q=encodeURIComponent(clean(r.title));
+  const m=SVC.find(([re])=>re.test(l.service));
+  try{const u=new URL(l.url);if(u.protocol==='https:'&&m&&(u.hostname===m[1]||u.hostname.endsWith('.'+m[1])))return u.href}catch(e){}
+  if(m&&m[2])return m[2](q);
+  if(m)return 'https://www.google.com/search?q='+encodeURIComponent(clean(r.title)+' site:'+m[1]);
+  return 'https://www.google.com/search?q='+encodeURIComponent(clean(r.title)+' '+l.service+' Australia');
+}
+function linkRow(r){
+  const out=[];
+  if(r.sp)out.push(`<a class="btn sm" href="${esc(r.sp)}" target="_blank" rel="noopener">Open in Spotify</a>`);
+  for(const l of (r.links||[]))if(!(r.sp&&/spotify/i.test(l.service)))out.push(`<a class="btn sm svc" href="${esc(svcLink(l,r))}" target="_blank" rel="noopener">${esc(l.service)}</a>`);
+  if(!out.length){const [h,t]=searchLink(r);out.push(`<a class="btn sm" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`)}
+  return out.join('');
+}
+function searchLink(r){
+  const q=encodeURIComponent(clean(r.title));
+  if(r.kind==='game')return ['https://store.steampowered.com/search/?term='+q,'Find on Steam'];
+  if(r.kind==='book')return ['https://www.goodreads.com/search?q='+q,'Find on Goodreads'];
+  if(r.kind==='anime')return ['https://www.justwatch.com/au/search?q='+q,'Where to watch (AU)'];
+  if(r.kind==='manga')return ['https://myanimelist.net/manga.php?cat=manga&q='+q,'Find on MyAnimeList'];
+  if(r.kind==='youtube')return ['https://www.youtube.com/results?search_query='+q,'Find on YouTube'];
+  if(r.kind==='boardgame')return ['https://boardgamegeek.com/geeksearch.php?action=search&objecttype=boardgame&q='+q,'Find on BoardGameGeek'];
+  if(r.kind==='gig')return ['https://www.google.com/search?q='+encodeURIComponent(r.title+' '+(r.creator||'')+' tickets Australia'),'Find tickets'];
+  if(r.kind==='podcast'||r.kind==='audiobook')return ['https://open.spotify.com/search/'+q,'Search Spotify'];
+  if(r.kind==='music')return ['https://open.spotify.com/search/'+encodeURIComponent((r.creator?r.creator+' ':'')+r.title),'Search Spotify'];
+  return ['https://www.justwatch.com/au/search?q='+q,'Where to watch (AU)'];
+}
+const fbOf=t=>S.feedback.find(f=>f.t.toLowerCase()===t.toLowerCase())?.v;
+function recCard(r,i){
+  if(pending.has(r))return `<article class="rec swap"><span class="k">${esc(KL[r.kind]||r.kind)}</span><h3>${esc(r.title)}</h3><p class="by">Finding you a new ${esc((KL[r.kind]||'pick').toLowerCase())} to replace this…</p><div class="prog"><i></i></div></article>`;
+  const v=fbOf(r.title);
+  let h=0;for(const c of r.title+r.kind)h=(h*31+c.charCodeAt(0))>>>0;
+  const img=r.img||artCache[artKey(r)];
+  const hue=h%360,ini=clean(r.title).replace(/^(the|a|an)\s+/i,'').split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  return `<article class="rec${v==='nope'?' nope':''}${r.fresh?' fresh':''}">
+   <div class="art k-${esc(r.kind)}${img?' has-img':''}" data-art="${esc(artKey(r))}" style="--h:${hue}${img?`;background-image:url('${esc(img)}')`:''}" aria-hidden="true"><b>${esc(ini)}</b><span>${esc(clean(r.title))}</span></div>
+   ${r.failed?`<p class="by">Could not reach Claude for a replacement just now. <button class="sm" data-retry="${i}">Try again</button></p>`:(v==='seen'||v==='nope')?`<p class="by"><button class="sm go" data-retry="${i}">Swap for a new pick</button></p>`:isKnown(r)?`<p class="by">You already listen to this artist. <button class="sm go" data-retry="${i}">Swap for a new pick</button></p>`:''}
+   <span class="k">${esc(KL[r.kind]||r.kind)}${r.vibe?' · '+esc(r.vibe):''}</span>
+   <h3>${esc(r.title)}</h3>
+   ${r.creator||r.year?`<span class="by">${esc([r.creator,r.year].filter(Boolean).join(', '))}</span>`:''}
+   ${r.why?`<p>${esc(r.why)}</p>`:''}
+   ${r.because.length?`<div class="because">Because you liked ${r.because.map(b=>`<span>${esc(b)}</span>`).join('')}</div>`:''}
+   ${r.where?`<p class="where">${esc(r.where)}</p>`:''}
+   <div class="row">${linkRow(r)}</div>
+   <div class="row">${inList(r.title)?`<button class="sm on" data-unlist="${esc(r.title)}" aria-pressed="true">On my list</button>`:`<button class="sm" data-addlist="${i}">Add to my list</button>`}${r.uri&&mcp?`<button class="sm" data-save="${i}">Save to Spotify</button>`:''}</div>
+   <div class="row fb">
+     <button class="sm" data-fb="love" data-i="${i}" aria-pressed="${v==='love'}">Love it</button>
+     <button class="sm" data-fb="seen" data-i="${i}" aria-pressed="${v==='seen'}">${doneVerb(r.kind)} it</button>
+     <button class="sm" data-fb="nope" data-i="${i}" aria-pressed="${v==='nope'}">Not for me</button>
+   </div>
+  </article>`;
+}
+let artCache={};try{artCache=JSON.parse(localStorage.getItem('ct.art')||'{}')}catch(e){}
+const artKey=r=>r.kind+'|'+clean(r.title).toLowerCase();
+const artTried=new Set();
+function hydrateArt(){
+  for(const r of (S.recs?.items||[])){
+    const k=artKey(r);
+    if(r.img||artCache[k]!==undefined||artTried.has(k))continue;
+    artTried.add(k);
+    fetch('/api/art?'+new URLSearchParams({kind:r.kind,title:clean(r.title),creator:r.creator||''})).then(x=>x.json()).then(j=>{
+      const u=typeof j.url==='string'&&j.url.startsWith('https://')?j.url:null;
+      artCache[k]=u;try{localStorage.setItem('ct.art',JSON.stringify(artCache))}catch(e){}
+      if(u)document.querySelectorAll('[data-art]').forEach(el=>{if(el.dataset.art===k){el.classList.add('has-img');el.style.backgroundImage=`url('${u.replace(/'/g,'%27')}')`}});
+    }).catch(()=>{});
+  }
+}
+function renderRecs(){
+  setTimeout(hydrateArt,0);
+  const R=S.recs;
+  if(!R?.items?.length){
+    $('summary').textContent='';$('tabs').innerHTML='';
+    $('recs').innerHTML=`<div class="empty">Add a service or two from Connections, then press Get recommendations. Your picks will land here.</div>`;
+    return;
+  }
+  $('summary').textContent=R.summary||'';
+  const ks=[...new Set(R.items.map(r=>r.kind))];
+  $('tabs').innerHTML=[['all','All '+R.items.length],...ks.map(k=>[k,`${KINDS.find(x=>x[0]===k)?.[1]||k} ${R.items.filter(r=>r.kind===k).length}`])].map(([k,l])=>`<button data-tab="${k}" aria-pressed="${ui.tab===k}">${esc(l)}</button>`).join('');
+  $('recs').innerHTML=R.items.map((r,i)=>(ui.tab==='all'||r.kind===ui.tab)?recCard(r,i):'').join('')+`<p class="src-links" style="grid-column:1/-1">Picked ${new Date(R.at).toLocaleString('en-AU',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}${R.web?', with Australian availability checked on the web':', availability not checked today'}.</p>`;
+}
+function renderHist(){
+  const F=S.feedback.slice().reverse();
+  const lab={love:'Loved',nope:'Not for me'};
+  $('hist').innerHTML=F.length?F.slice(0,40).map((f,i)=>`<div>${esc(f.t)} <span>· ${f.v==='seen'?doneVerb(f.k):lab[f.v]}${f.k?' · '+esc(KL[f.k]||''):''}</span> <button class="sm" data-unfb="${esc(f.t)}" aria-label="Undo ${esc(f.t)}">Undo</button></div>`).join(''):'<p class="src-links">Nothing yet. Use Love it, Seen it (or Heard, Played, Read it) or Not for me on any pick.</p>';
+}
+function renderAsk(){
+  $('kinds').innerHTML=KINDS.map(([k,l])=>`<button data-kind="${k}" aria-pressed="${ui.kinds.includes(k)}">${l}</button>`).join('');
+  $('note').value=ui.note;$('city').value=ui.city||'';$('count').value=ui.count;$('web').checked=ui.web;
+}
+const doneVerb=k=>({music:'Heard',podcast:'Heard',audiobook:'Heard',game:'Played',boardgame:'Played',book:'Read',manga:'Read',gig:'Been to'}[k]||'Seen');
+const inList=t=>(S.list||[]).some(x=>x.title.toLowerCase()===t.toLowerCase());
+function renderList(){
+  const L=S.list||[];
+  $('listCount').textContent=L.length;
+  if(!L.length){$('listTabs').innerHTML='';$('listItems').innerHTML='<div class="empty" style="grid-column:1/-1">Nothing saved yet. Press Add to my list on any pick.</div>';return}
+  const ks=[...new Set(L.map(r=>r.kind))];
+  if(listTab!=='all'&&!ks.includes(listTab))listTab='all';
+  $('listTabs').innerHTML=[['all','All '+L.length],...ks.map(k=>[k,`${KINDS.find(x=>x[0]===k)?.[1]||k} ${L.filter(r=>r.kind===k).length}`])].map(([k,l])=>`<button data-ltab="${k}" aria-pressed="${listTab===k}">${esc(l)}</button>`).join('');
+  const card=([r,i])=>{
+    return `<article class="rec">
+     <span class="k">${esc(KL[r.kind]||r.kind)}${r.vibe?' · '+esc(r.vibe):''}</span>
+     <h3>${esc(r.title)}</h3>
+     ${r.creator||r.year?`<span class="by">${esc([r.creator,r.year].filter(Boolean).join(', '))}</span>`:''}
+     ${r.where?`<p class="where">${esc(r.where)}</p>`:''}
+     <span class="by">Added ${new Date(r.added).toLocaleDateString('en-AU',{day:'numeric',month:'short'})}</span>
+     <div class="row">${linkRow(r)}</div>
+     <div class="row">
+       <button class="sm" data-ldone="${i}">${doneVerb(r.kind)} it</button><button class="sm" data-ldel="${i}">Remove</button></div>
+    </article>`};
+  const rows=L.map((r,i)=>[r,i]).reverse();
+  const order=KINDS.map(k=>k[0]).filter(k=>ks.includes(k));
+  $('listItems').innerHTML=(listTab==='all'?order:[listTab]).map(k=>`<h3 class="lgh">${esc(KINDS.find(x=>x[0]===k)?.[1]||k)}</h3>`+rows.filter(([r])=>r.kind===k).map(card).join('')).join('');
+}
+function renderAll(){renderSources();renderRecs();renderList();renderHist()}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const a=b.dataset.a,s=b.dataset.s;
+  if(a==='spotify')spotify();
+  else if(a==='paste'){$('paste_'+s).classList.add('on');$('ta_'+s).focus()}
+  else if(a==='cancel'){$('paste_'+s).classList.remove('on')}
+  else if(a==='read')readPaste(s);
+  else if(a==='clear'){
+    if(b.dataset.sure){delete S.sources[s];delDoc('src_'+s);renderSources()}
+    else{b.dataset.sure='1';b.textContent='Tap again to remove'}
+  }
+  else if(b.dataset.kind){const k=b.dataset.kind;ui.kinds=ui.kinds.includes(k)?ui.kinds.filter(x=>x!==k):[...ui.kinds,k];b.setAttribute('aria-pressed',ui.kinds.includes(k))}
+  else if(b.dataset.tab){ui.tab=b.dataset.tab;renderRecs()}
+  else if(b.id==='go')recommend();
+  else if(a==='conn')openConn();
+  else if(a==='spout'){spSet(null);renderSources()}
+  else if(a==='import')importUser(s);
+  else if(a==='pasteany'){const c=$('card_other');c.open=true;$('paste_other').classList.add('on');$('ta_other').focus()}
+  else if(b.dataset.fb){
+    const r=S.recs.items[+b.dataset.i],v=b.dataset.fb;
+    const cur=fbOf(r.title);
+    S.feedback=S.feedback.filter(f=>f.t.toLowerCase()!==r.title.toLowerCase());
+    if(cur!==v)S.feedback.push({t:r.title,k:r.kind,v,at:Date.now()});
+    if(S.feedback.length>500)S.feedback=S.feedback.slice(-500);
+    save('feedback');renderHist();
+    if(cur!==v&&(v==='seen'||v==='nope'))replaceRec(r);else renderRecs();
+  }
+  else if(b.dataset.retry){replaceRec(S.recs.items[+b.dataset.retry])}
+  else if(b.dataset.addlist){
+    const r=S.recs.items[+b.dataset.addlist];
+    if(!inList(r.title)){S.list=[...(S.list||[]),{title:r.title,kind:r.kind,creator:r.creator,year:r.year,vibe:r.vibe,where:r.where,links:r.links||[],sp:r.sp,uri:r.uri,added:Date.now()}].slice(-300);save('list')}
+    renderRecs();renderList();
+  }
+  else if(b.dataset.unlist){S.list=S.list.filter(x=>x.title!==b.dataset.unlist);save('list');renderRecs();renderList()}
+  else if(b.dataset.ltab){listTab=b.dataset.ltab;renderList()}
+  else if(b.dataset.ldel){S.list.splice(+b.dataset.ldel,1);save('list');renderList();renderRecs()}
+  else if(b.dataset.ldone){
+    const r=S.list.splice(+b.dataset.ldone,1)[0];
+    S.feedback=S.feedback.filter(f=>f.t.toLowerCase()!==r.title.toLowerCase());
+    S.feedback.push({t:r.title,k:r.kind,v:'seen',at:Date.now()});
+    save('list');save('feedback');renderList();renderRecs();renderHist();
+  }
+  else if(b.dataset.unfb){S.feedback=S.feedback.filter(f=>f.t!==b.dataset.unfb);save('feedback');renderRecs();renderHist()}
+});
+document.addEventListener('change',e=>{
+  const f=e.target.dataset?.f;
+  if(f==='spotifydata'&&e.target.files.length)readSpotifyData([...e.target.files]);
+  else if(f&&e.target.files[0])onFile(f,e.target.files[0]);
+  if(e.target.id==='count')ui.count=e.target.value;
+  if(e.target.id==='web')ui.web=e.target.checked;
+});
+$('note').addEventListener('input',e=>{ui.note=e.target.value});
+$('city').addEventListener('input',e=>{ui.city=e.target.value});
+$('anyFile').addEventListener('change',e=>{if(e.target.files.length)routeFiles([...e.target.files]);e.target.value=''});
+{const d=$('drop');
+ d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over')});
+ d.addEventListener('dragleave',()=>d.classList.remove('over'));
+ d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');if(e.dataTransfer?.files?.length)routeFiles([...e.dataTransfer.files])});}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id?.startsWith('u_')){e.preventDefault();importUser(e.target.id.slice(2))}});
+$('code').addEventListener('input',e=>{try{localStorage.setItem('ct.code',e.target.value.trim())}catch(x){}});
+addEventListener('claude:export',e=>e.detail.setRows('#recs',(S.recs?.items||[]).map(r=>({Title:r.title,Kind:KL[r.kind]||r.kind,By:r.creator,Year:r.year,Why:r.why,'Because you liked':r.because.join(', '),'Where in Australia':r.where,Link:r.sp||searchLink(r)[0],Reaction:fbOf(r.title)||''}))));
+
+/* ---------- boot ---------- */
+function start(d){
+  if(d&&d.ui)ui=Object.assign(ui,d.ui);
+  lsLoad();renderAsk();renderAll();
+  window.claude?.hot?.snapshot?.(()=>({ui}));
+  (async()=>{
+    try{CFG=Object.assign(CFG,await (await fetch('/api/config')).json())}catch(e){}
+    if(CFG.accessCode){let c='';try{c=localStorage.getItem('ct.code')||''}catch(e){}$('codeWrap').hidden=false;$('code').value=c}
+    renderSources();
+    if(await spFinish()){openConn();$('card_spotify').open=true;await spotify()}
+  })();
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+/* Pull down to refresh: pulling down at the top of the page gets a fresh batch of picks. */
+(()=>{
+  const el=document.createElement('div');el.id='ptr';el.setAttribute('aria-hidden','true');
+  el.innerHTML='<span class="spin"></span><span class="t">Pull for new picks</span>';document.body.appendChild(el);
+  const T=80,MAX=140;let y0=null,dy=0;
+  const show=(d)=>{const p=Math.min(d,MAX);el.style.transition='none';el.style.opacity=Math.min(1,p/T);el.style.transform=`translate(-50%,${p*0.6-40}px)`;el.querySelector('.spin').style.transform=`rotate(${p*3}deg)`;el.classList.toggle('ready',d>=T);el.querySelector('.t').textContent=d>=T?'Let go for new picks':'Pull for new picks'};
+  const hide=()=>{el.style.transition='';el.style.opacity=0;el.style.transform='translate(-50%,-60px)';el.classList.remove('ready','going')};
+  addEventListener('touchstart',e=>{
+    if(e.touches.length!==1||window.scrollY>0||!$('drawer').hidden||$('go').disabled||e.target.closest('input,textarea,select,#drawer')){y0=null;return}
+    y0=e.touches[0].clientY;dy=0},{passive:true});
+  addEventListener('touchmove',e=>{
+    if(y0==null)return;dy=e.touches[0].clientY-y0;
+    if(dy<=0||window.scrollY>0){hide();return}
+    if(e.cancelable)e.preventDefault();show(dy)},{passive:false});
+  const end=async()=>{
+    if(y0==null)return;const go=dy>=T;y0=null;dy=0;
+    if(!go){hide();return}
+    el.style.transition='';el.classList.add('going');el.querySelector('.t').textContent='Getting new picks…';el.style.opacity=1;el.style.transform='translate(-50%,12px)';
+    try{await recommend()}finally{hide()}};
+  addEventListener('touchend',end);addEventListener('touchcancel',()=>{y0=null;hide()});
+})();
+}
+</script>
+</body>
+</html>

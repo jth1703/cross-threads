@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "api/recommend.js": { "maxDuration": 300 },
+    "api/extract.js": { "maxDuration": 120 },
+    "api/art.js": { "maxDuration": 15 },
+    "api/import.js": { "maxDuration": 30 }
+  }
+}

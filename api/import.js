@@ -1,0 +1,146 @@
+// "Type your username" imports for services with public data.
+// POST {service, user}. Returns {items:[{t,k,by,w,r}], artists?:[names]}.
+import { guard, fail, ok, bodyOf } from "../lib/guard.js";
+
+const UA = { "user-agent": "CrossThreads/1.0 (taste import)" };
+const T = 12000;
+
+async function get(url, as = "json") {
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(T) });
+  if (r.status === 404) throw Object.assign(new Error("not_found"), { code: "not_found" });
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error("private"), { code: "private" });
+  if (!r.ok) throw Object.assign(new Error(String(r.status)), { code: "upstream" });
+  return as === "json" ? r.json() : r.text();
+}
+
+const decode = (s) =>
+  s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
+const tag = (xml, name) => {
+  const m = new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`).exec(xml);
+  return m ? decode(m[1]) : "";
+};
+const itemsOf = (xml) => xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+
+/** Pulls a username or id out of whatever the person pasted (a link or a name). */
+function handle(input, re) {
+  const s = String(input || "").trim();
+  const m = re && re.exec(s);
+  return (m ? m[1] : s).replace(/^@/, "").replace(/\/+$/, "").slice(0, 100);
+}
+
+const services = {
+  async steam(input) {
+    const key = process.env.STEAM_API_KEY;
+    if (!key) throw Object.assign(new Error("off"), { code: "not_enabled" });
+    let id = handle(input, /steamcommunity\.com\/(?:id|profiles)\/([^/?#]+)/i);
+    if (!/^\d{17}$/.test(id)) {
+      const v = await get(`https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/?key=${key}&vanityurl=${encodeURIComponent(id)}`);
+      id = v.response?.steamid;
+      if (!id) throw Object.assign(new Error("nf"), { code: "not_found" });
+    }
+    const d = await get(`https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=${key}&steamid=${id}&include_appinfo=1&include_played_free_games=1`);
+    const games = d.response?.games;
+    if (!games) throw Object.assign(new Error("private"), { code: "private" });
+    return {
+      items: games
+        .filter((g) => g.name)
+        .sort((a, b) => (b.playtime_forever || 0) - (a.playtime_forever || 0))
+        .slice(0, 400)
+        .map((g) => ({ t: g.name, k: "game", w: Math.max(1, Math.round((g.playtime_forever || 0) / 60)) })),
+    };
+  },
+
+  async anilist(input) {
+    const user = handle(input, /anilist\.co\/user\/([^/?#]+)/i);
+    const query = `query($u:String,$t:MediaType){MediaListCollection(userName:$u,type:$t){lists{entries{status score(format:POINT_10) progress media{title{english romaji}}}}}}`;
+    const out = [];
+    for (const type of ["ANIME", "MANGA"]) {
+      const r = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { ...UA, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ query, variables: { u: user, t: type } }),
+        signal: AbortSignal.timeout(T),
+      });
+      const j = await r.json();
+      if (j.errors?.length) {
+        if (out.length) break;
+        throw Object.assign(new Error("nf"), { code: /private/i.test(j.errors[0].message) ? "private" : "not_found" });
+      }
+      for (const l of j.data?.MediaListCollection?.lists || [])
+        for (const e of l.entries || []) {
+          if (e.status === "PLANNING" && !e.score) continue;
+          const t = e.media?.title?.english || e.media?.title?.romaji;
+          if (t) out.push({ t, k: type === "ANIME" ? "anime" : "manga", r: e.score || undefined, w: Math.max(1, e.progress || 1) });
+        }
+    }
+    return { items: out };
+  },
+
+  async letterboxd(input) {
+    const user = handle(input, /letterboxd\.com\/([^/?#]+)/i);
+    const xml = await get(`https://letterboxd.com/${encodeURIComponent(user)}/rss/`, "text");
+    return {
+      items: itemsOf(xml)
+        .map((it) => {
+          const t = tag(it, "letterboxd:filmTitle");
+          const r = parseFloat(tag(it, "letterboxd:memberRating"));
+          return t ? { t, by: tag(it, "letterboxd:filmYear") || undefined, k: "film", r: r ? Math.round(r * 2) : undefined } : null;
+        })
+        .filter(Boolean),
+      note: "Letterboxd only shares your 50 most recent diary entries this way. Upload your export for your full history.",
+    };
+  },
+
+  async lastfm(input) {
+    const key = process.env.LASTFM_API_KEY;
+    if (!key) throw Object.assign(new Error("off"), { code: "not_enabled" });
+    const user = handle(input, /last\.fm\/user\/([^/?#]+)/i);
+    const d = await get(`https://ws.audioscrobbler.com/2.0/?method=user.gettopartists&user=${encodeURIComponent(user)}&period=overall&limit=1000&api_key=${key}&format=json`);
+    if (d.error) throw Object.assign(new Error("nf"), { code: "not_found" });
+    const list = d.topartists?.artist || [];
+    return {
+      items: list.slice(0, 80).map((a) => ({ t: a.name, by: "artist", k: "music", w: Number(a.playcount) + 100 })),
+      artists: list.map((a) => a.name),
+    };
+  },
+
+  async goodreads(input) {
+    const id = handle(input, /goodreads\.com\/(?:user\/show|review\/list)\/(\d+)/i).replace(/\D.*$/, "");
+    if (!/^\d+$/.test(id)) throw Object.assign(new Error("id"), { code: "need_link" });
+    const out = [];
+    for (let page = 1; page <= 3; page++) {
+      const xml = await get(`https://www.goodreads.com/review/list_rss/${id}?shelf=read&page=${page}`, "text");
+      const items = itemsOf(xml);
+      for (const it of items) {
+        const t = tag(it, "title");
+        const r = parseInt(tag(it, "user_rating"), 10);
+        if (t) out.push({ t, by: tag(it, "author_name") || undefined, k: "book", r: r ? r * 2 : undefined });
+      }
+      if (items.length < 100) break;
+    }
+    return { items: out };
+  },
+};
+
+export default async function handler(req, res) {
+  const g = guard(req, 0);
+  if (g) return fail(res, 403, g, "Not allowed");
+  let b;
+  try {
+    b = await bodyOf(req);
+  } catch {
+    return fail(res, 400, "bad_request", "Bad request");
+  }
+  const fn = services[b.service];
+  if (!fn || !b.user) return fail(res, 400, "bad_request", "Bad request");
+  try {
+    const out = await fn(String(b.user));
+    if (!out.items?.length) return fail(res, 404, "empty", "Nothing found");
+    return ok(res, out);
+  } catch (e) {
+    const code = e.code || "upstream";
+    return fail(res, code === "not_found" || code === "need_link" ? 404 : code === "private" ? 403 : 502, code, e.message);
+  }
+}
