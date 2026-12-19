@@ -22,7 +22,9 @@ Recommendations for anime, TV, films, games, music, books, podcasts, gigs and mo
    | `SPOTIFY_CLIENT_ID` | Optional | Turns on "Log in with Spotify" |
    | `STEAM_API_KEY` | Optional | Import a Steam library by profile name. Free at https://steamcommunity.com/dev/apikey |
    | `LASTFM_API_KEY` | Optional | Import Last.fm listening by username. Free at https://www.last.fm/api/account/create |
-   | `CLAUDE_MODEL` | Optional | Defaults to `claude-opus-5-5` |
+   | `MAL_CLIENT_ID` | Optional | Import MyAnimeList by username. Free at https://myanimelist.net/apiconfig |
+| `TRAKT_CLIENT_ID` | Optional | Import Trakt by username. Free at https://trakt.tv/oauth/applications/new |
+| `CLAUDE_MODEL` | Optional | Defaults to `claude-opus-5-5` |
 
 4. Redeploy after adding variables (Deployments, the latest one, Redeploy).
 
@@ -44,6 +46,6 @@ npm run dev            # http://127.0.0.1:3000
 ## How services connect
 
 - **Live login:** Spotify.
-- **Username import:** Steam, AniList / MyAnimeList, Letterboxd, Goodreads, Last.fm.
+- **Username import:** Steam, AniList, MyAnimeList, Letterboxd, Goodreads, Last.fm, Trakt.
 - **Drop a file:** drag any export (Netflix, Letterboxd, Goodreads, MyAnimeList, Spotify data, YouTube Takeout, Last.fm, Trakt) onto the drop box and the site works out what it is.
 - **Paste anything:** copy a list from any app or web page (Crunchyroll history, PlayStation, Xbox, Switch) and Claude pulls out the titles.

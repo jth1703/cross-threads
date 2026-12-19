@@ -8,5 +8,7 @@ export default function handler(req, res) {
     claude: !!(process.env.ANTHROPIC_API_KEY || process.env.Claude || process.env.CLAUDE || process.env.CLAUDE_API_KEY),
     steam: !!process.env.STEAM_API_KEY,
     lastfm: !!process.env.LASTFM_API_KEY,
+    mal: !!process.env.MAL_CLIENT_ID,
+    trakt: !!process.env.TRAKT_CLIENT_ID,
   }));
 }

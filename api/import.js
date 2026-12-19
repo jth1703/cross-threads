@@ -56,7 +56,7 @@ const services = {
     };
   },
 
-  async anilist(input) {
+  async _anilist(input) {
     const user = handle(input, /anilist\.co\/user\/([^/?#]+)/i);
     const query = `query($u:String,$t:MediaType){MediaListCollection(userName:$u,type:$t){lists{entries{status score(format:POINT_10) progress media{title{english romaji}}}}}}`;
     const out = [];
@@ -80,6 +80,65 @@ const services = {
         }
     }
     return { items: out };
+  },
+
+  // AniList by default; MyAnimeList for MAL links, or when AniList has no such user.
+  async anilist(input) {
+    if (/myanimelist\.net/i.test(input)) return services.mal(input);
+    try {
+      return await services._anilist(input);
+    } catch (e) {
+      if (e.code === "not_found" && process.env.MAL_CLIENT_ID) return services.mal(input);
+      throw e;
+    }
+  },
+
+  async mal(input) {
+    const key = process.env.MAL_CLIENT_ID;
+    if (!key) throw Object.assign(new Error("off"), { code: "not_enabled" });
+    const user = handle(input, /myanimelist\.net\/(?:profile|animelist|mangalist)\/([^/?#]+)/i);
+    const out = [];
+    for (const type of ["anime", "manga"]) {
+      let url = `https://api.myanimelist.net/v2/users/${encodeURIComponent(user)}/${type}list?fields=list_status&limit=1000&nsfw=true`;
+      for (let page = 0; url && page < 3; page++) {
+        const r = await fetch(url, { headers: { ...UA, "X-MAL-CLIENT-ID": key }, signal: AbortSignal.timeout(T) });
+        if (r.status === 404) throw Object.assign(new Error("nf"), { code: "not_found" });
+        if (r.status === 403) throw Object.assign(new Error("private"), { code: "private" });
+        if (!r.ok) throw Object.assign(new Error(String(r.status)), { code: "upstream" });
+        const j = await r.json();
+        for (const e of j.data || []) {
+          const st = e.list_status || {};
+          if (st.status === "plan_to_watch" || st.status === "plan_to_read") continue;
+          if (e.node?.title) out.push({ t: e.node.title, k: type, r: st.score || undefined, w: Math.max(1, st.num_episodes_watched || st.num_chapters_read || 1) });
+        }
+        url = j.paging?.next || "";
+      }
+    }
+    return { items: out };
+  },
+
+  async trakt(input) {
+    const key = process.env.TRAKT_CLIENT_ID;
+    if (!key) throw Object.assign(new Error("off"), { code: "not_enabled" });
+    const user = handle(input, /trakt\.tv\/users\/([^/?#]+)/i);
+    const h = { ...UA, "content-type": "application/json", "trakt-api-version": "2", "trakt-api-key": key };
+    const grab = async (path) => {
+      const r = await fetch(`https://api.trakt.tv/users/${encodeURIComponent(user)}/${path}`, { headers: h, signal: AbortSignal.timeout(T) });
+      if (r.status === 404) throw Object.assign(new Error("nf"), { code: "not_found" });
+      if (r.status === 401 || r.status === 403) throw Object.assign(new Error("private"), { code: "private" });
+      if (!r.ok) throw Object.assign(new Error(String(r.status)), { code: "upstream" });
+      return r.json();
+    };
+    const [movies, shows, ratings] = await Promise.all([grab("watched/movies"), grab("watched/shows"), grab("ratings").catch(() => [])]);
+    const rated = new Map();
+    for (const x of ratings || []) {
+      const m = x.movie || x.show;
+      if (m?.title && (x.type === "movie" || x.type === "show")) rated.set(`${x.type}:${m.title}`, x.rating);
+    }
+    const items = [];
+    for (const x of movies || []) if (x.movie?.title) items.push({ t: x.movie.title, by: x.movie.year ? String(x.movie.year) : undefined, k: "film", w: x.plays || 1, r: rated.get(`movie:${x.movie.title}`) });
+    for (const x of shows || []) if (x.show?.title) items.push({ t: x.show.title, by: x.show.year ? String(x.show.year) : undefined, k: "tv", w: x.plays || 1, r: rated.get(`show:${x.show.title}`) });
+    return { items: items.sort((a, b) => b.w - a.w).slice(0, 600) };
   },
 
   async letterboxd(input) {
@@ -137,7 +196,7 @@ export default async function handler(req, res) {
   } catch {
     return fail(res, 400, "bad_request", "Bad request");
   }
-  const fn = services[b.service];
+  const fn = !String(b.service).startsWith("_") && services[b.service];
   if (!fn || !b.user) return fail(res, 400, "bad_request", "Bad request");
   try {
     const out = await fn(String(b.user));
