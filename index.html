@@ -28,7 +28,7 @@ header p{margin:8px 0 0;color:var(--mut);max-width:62ch}
 .top{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
 button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
 button:focus-visible,.btn:focus-visible,textarea:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-button.go,a.btn.go{background:var(--acc);border-color:var(--acc);color:#fff}
+button.go,a.btn.go,a.btn.sm.go{background:var(--acc);border-color:var(--acc);color:#fff}
 button:disabled{opacity:.55;cursor:default}
 button.sm,.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
@@ -809,6 +809,7 @@ function normRec(r){return {
   vibe:typeof r.vibe==='string'?r.vibe.slice(0,80):'',why:typeof r.why==='string'?r.why.slice(0,500):'',
   because:Array.isArray(r.because)?r.because.filter(x=>typeof x==='string').slice(0,3).map(x=>x.slice(0,80)):[],
   where:typeof r.where==='string'?r.where.slice(0,300):'',
+  handle:typeof r.handle==='string'&&/^@?[A-Za-z0-9._-]{3,40}$/.test(r.handle.trim())?'@'+r.handle.trim().replace(/^@/,''):'',
   links:Array.isArray(r.links)?r.links.filter(l=>l&&typeof l.service==='string').slice(0,5).map(l=>({service:l.service.slice(0,30),url:typeof l.url==='string'?l.url.slice(0,400):''})):[]}}
 function recBody(n,kinds,already,web,replaces){
   return {n,kinds,note:ui.note,city:ui.city,web,taste:tasteText(),feedback:fbText(),already:already.slice(0,4000),
@@ -892,6 +893,11 @@ function linkRow(r){
   const out=[];
   if(r.sp)out.push(`<a class="btn sm" href="${esc(r.sp)}" target="_blank" rel="noopener">Open in Spotify</a>`);
   for(const l of (r.links||[]))if(!(r.sp&&/spotify/i.test(l.service)))out.push(`<a class="btn sm svc" href="${esc(svcLink(l,r))}" target="_blank" rel="noopener">${esc(l.service)}</a>`);
+  if(r.kind==='youtube'){
+    const h=r.handle?`https://www.youtube.com/${encodeURIComponent(r.handle)}?sub_confirmation=1`:`https://www.youtube.com/results?search_query=${encodeURIComponent(clean(r.title))}&sp=EgIQAg%253D%253D`;
+    out.unshift(`<a class="btn sm go" href="${esc(h)}" target="_blank" rel="noopener">${r.handle?'Subscribe':'Find channel to subscribe'}</a>`);
+    out.splice(1,out.length-1,...out.slice(1).filter(x=>!/>YouTube</.test(x)));
+  }
   if(!out.length){const [h,t]=searchLink(r);out.push(`<a class="btn sm" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`)}
   return out.join('');
 }
