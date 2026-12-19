@@ -279,7 +279,7 @@ async function api(path,body){
   if(!r.ok){if(j.error==='access_code')$('codeWrap').hidden=false;throw {code:j.error||'server'}}
   return j;
 }
-const errText=e=>({rate_limited:'Too many requests in the last hour. Give it a little while and try again.',access_code:'This site needs an access code. Enter it above and try again.',server_key:'The site is not set up with a working Claude API key yet.',refusal:'Claude declined that one. Try again or change the note.',timeout:'That took too long. Try again, or untick the Australian availability check.'}[e?.code]||'That did not work this time. Try again, or untick the Australian availability check for a faster run.');
+const errText=e=>({rate_limited:'Too many requests in the last hour. Give it a little while and try again.',access_code:'This site needs an access code. Enter it above and try again.',server_key:'The site is not set up with a working Claude API key yet.',no_credit:'The site has run out of Claude credit. The owner needs to top it up in the Anthropic Console (Plans & Billing).',refusal:'Claude declined that one. Try again or change the note.',timeout:'That took too long. Try again, or untick the Australian availability check.'}[e?.code]||'That did not work this time. Try again, or untick the Australian availability check for a faster run.');
 
 /* ---------- sources ---------- */
 function setSource(id,items,extra={}){
