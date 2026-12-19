@@ -3,6 +3,7 @@
     "api/recommend.js": { "maxDuration": 300 },
     "api/extract.js": { "maxDuration": 120 },
     "api/art.js": { "maxDuration": 15 },
-    "api/import.js": { "maxDuration": 30 }
+    "api/import.js": { "maxDuration": 30 },
+    "api/steam-login.js": { "maxDuration": 15 }
   }
 }

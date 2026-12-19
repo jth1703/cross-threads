@@ -23,7 +23,7 @@ header p{margin:8px 0 0;color:var(--mut);max-width:62ch}
 .top{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
 button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
 button:focus-visible,.btn:focus-visible,textarea:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+button.go,a.btn.go{background:var(--acc);border-color:var(--acc);color:#fff}
 button:disabled{opacity:.55;cursor:default}
 button.sm,.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
@@ -286,7 +286,7 @@ function srcCard(s){
   return `<details class="svc" id="card_${s.id}">
    <summary><span class="ic s-${s.id}">${ini}</span><span class="nm">${s.name}<small>${n?`${n} ${n===1?'thing':'things'} · updated ${new Date(d.at).toLocaleDateString('en-AU',{day:'numeric',month:'short'})}`:'Not added'}</small></span><span class="st${n?' ok':''}">${n?'Added':'Add'}</span></summary>
    <div class="body">
-    ${s.user&&(!s.user.need||CFG[s.user.need])?`<div class="uimp"><label>${s.user.label}<input type="text" id="u_${s.id}" placeholder="${s.user.ph}" autocomplete="off"></label><button class="go sm" data-a="import" data-s="${s.id}">Import</button><p class="how">${s.user.tip}</p></div><p class="how"><b>Or:</b> ${s.how}</p>`:`<p class="how">${s.how}</p>`}
+    ${s.id==='steam'&&CFG.steam?`<p><a class="btn go sm" href="/api/steam-login">Sign in through Steam</a></p><p class="how">Or type your profile name:</p>`:''}${s.user&&(!s.user.need||CFG[s.user.need])?`<div class="uimp"><label>${s.user.label}<input type="text" id="u_${s.id}" placeholder="${s.user.ph}" autocomplete="off"></label><button class="go sm" data-a="import" data-s="${s.id}">Import</button><p class="how">${s.user.tip}</p></div><p class="how"><b>Or:</b> ${s.how}</p>`:`<p class="how">${s.how}</p>`}
     ${n?`<div class="chips">${chips}</div>`:''}
     <div class="row">${main}${n?`<button class="sm" data-a="clear" data-s="${s.id}">Remove</button>`:''}</div>
     <div class="paste" id="paste_${s.id}">
@@ -919,6 +919,10 @@ function start(d){
     if(CFG.accessCode){let c='';try{c=localStorage.getItem('ct.code')||''}catch(e){}$('codeWrap').hidden=false;$('code').value=c}
     renderSources();
     if(await spFinish()){openConn();$('card_spotify').open=true;await spotify()}
+    {const q=new URLSearchParams(location.search),sid=q.get('steam'),se=q.get('steam_error');
+     if(sid||se){history.replaceState(null,'',location.pathname);openConn();const c=$('card_steam');if(c)c.open=true;
+       if(sid&&/^\d{17}$/.test(sid)){const i=$('u_steam');if(i)i.value=sid;await importUser('steam')}
+       else smsg('steam',se==='cancel'?'Steam sign-in was cancelled.':'Steam sign-in did not work. Try again, or type your profile name.')}}
   })();
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
