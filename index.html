@@ -134,6 +134,17 @@ footer{color:var(--mut);font-size:13px;padding:24px 0 40px}
 #ptr.going .spin{animation:ptrspin .8s linear infinite}
 @keyframes ptrspin{to{transform:rotate(360deg)}}
 html,body{overscroll-behavior-y:contain}
+.gorow{display:flex;gap:10px;flex-wrap:wrap}
+.spbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0 12px}
+.spbar #spEmbed{flex-basis:100%}.spembed{border:0;border-radius:12px;margin-top:6px}
+.fghead{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.fglist{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin-top:10px}
+.fg{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);text-decoration:none}
+.fg img{width:64px;height:64px;flex:none;border-radius:4px}
+.fg span{display:flex;flex-direction:column;min-width:0}.fg b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fg small{color:var(--mut);font-size:13px}.fg small.op{color:var(--acc2);font-weight:600}
+.art.sp-img{background-size:contain;background-repeat:no-repeat;background-position:center;background-color:#111}
+.art.sp-img::after{display:none}.art.sp-img span{display:none}
 </style>
 </head>
 <body>
@@ -169,7 +180,8 @@ html,body{overscroll-behavior-y:contain}
     <label id="codeWrap" hidden>Access code (ask the person who shared this site)
       <input type="text" id="code" autocomplete="off">
     </label>
-    <div><button class="go" id="go">Get recommendations</button></div>
+    <div class="gorow"><button class="go" id="go">Get recommendations</button><button id="npBtn" hidden>More like what I'm playing</button></div>
+    <p class="msg" id="npNow"></p>
     <div id="busy" hidden><div class="prog"><i></i></div><p class="msg" id="busyMsg"></p></div>
     <p class="msg" id="askMsg"></p>
   </div>
@@ -178,6 +190,7 @@ html,body{overscroll-behavior-y:contain}
 <section aria-labelledby="recH" id="recSec">
   <h2 id="recH">Picked for you</h2>
   <p class="summary" id="summary"></p>
+  <div class="spbar" id="spBar" hidden><button id="plBtn" class="sm">Save music picks to a Spotify playlist</button><span class="msg" id="plMsg"></span><div id="spEmbed"></div></div>
   <div class="tabs" id="tabs"></div>
   <div class="recs" id="recs"></div>
 </section>
@@ -187,6 +200,12 @@ html,body{overscroll-behavior-y:contain}
   <p class="src-links">Things you want to get to. Saved picks stay here after new batches come in.</p>
   <div class="tabs" id="listTabs"></div>
   <div class="recs" id="listItems"></div>
+</section>
+
+<section id="forgotten" aria-labelledby="fgH" hidden>
+  <div class="fghead"><h3 id="fgH">Saves you might have forgotten</h3><button id="fgShuffle" class="sm">Shuffle</button></div>
+  <p class="src-links">Songs you saved on Spotify over a year ago from artists you haven't played lately.</p>
+  <div class="fglist" id="fgList"></div>
 </section>
 
 <section aria-labelledby="fbH">
@@ -299,6 +318,7 @@ function srcCard(s){
   </details>`;
 }
 function renderSources(){
+  {const np=$('npBtn');if(np)np.hidden=!spTok();renderForgotten();renderSpBar();}
   const open=[...document.querySelectorAll('.paste.on')].map(x=>x.id),vals={};
   open.forEach(id=>{const k=id.slice(6);vals[k]=$('ta_'+k)?.value});
   const exp=[...document.querySelectorAll('details.svc[open]')].map(x=>x.id);
@@ -477,7 +497,7 @@ async function routeFiles(files){
 }
 
 /* ---------- Spotify: log in (PKCE, no secret) ---------- */
-const SP_SCOPES='user-top-read user-follow-read user-read-recently-played user-library-read';
+const SP_SCOPES='user-top-read user-follow-read user-read-recently-played user-library-read user-read-currently-playing playlist-modify-private';
 const spRedirect=()=>location.origin+'/';
 function spTok(){try{return JSON.parse(localStorage.getItem('ct.sp')||'null')}catch(e){return null}}
 function spSet(t){try{t?localStorage.setItem('ct.sp',JSON.stringify(t)):localStorage.removeItem('ct.sp')}catch(e){}}
@@ -494,7 +514,7 @@ async function spTokenCall(params){
   if(!r.ok)throw new Error('token '+r.status);
   const j=await r.json();
   const old=spTok()||{};
-  spSet({a:j.access_token,r:j.refresh_token||old.r,exp:Date.now()+(j.expires_in||3600)*1000});
+  spSet({a:j.access_token,r:j.refresh_token||old.r,exp:Date.now()+(j.expires_in||3600)*1000,s:j.scope||old.s||''});
 }
 async function spFinish(){
   const p=new URLSearchParams(location.search);
@@ -519,12 +539,103 @@ async function spGet(path){
   if(!r.ok)throw {code:'http'};
   return r.json();
 }
+const spHas=sc=>{const t=spTok();return !!t&&String(t.s||'').split(' ').includes(sc)};
+async function spReq(method,path,body,tries=0){
+  const a=await spAccess();if(!a)throw {code:'login'};
+  const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{authorization:'Bearer '+a,...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){spSet(null);throw {code:'login'}}
+  if(r.status===429){
+    const j=await r.json().catch(()=>({}));
+    if(/QUOTA_EXCEEDED/.test(JSON.stringify(j))||tries>=2)throw {code:'quota'};
+    const wait=Math.min(30,Number(r.headers.get('retry-after'))||3);
+    await new Promise(ok=>setTimeout(ok,wait*1000));return spReq(method,path,body,tries+1);
+  }
+  if(r.status===403)throw {code:'forbidden'};
+  if(r.status===204)return null;
+  if(!r.ok)throw {code:'http'};
+  return r.json();
+}
+const spErr=e=>({login:'Your Spotify login ran out. Log in again from Connections.',quota:'Spotify is busy for this app right now. Try again later.',forbidden:'Spotify said no. Log out and back in to Spotify (in Connections) so it can ask for the new permission.',scope:'Log out and back in to Spotify (in Connections) so Cross Threads can ask for this new permission.'}[e?.code]||'Spotify did not answer. Try again in a moment.');
+
+/* Save this batch's music picks as a private playlist */
+let plBusy=false;
+async function savePlaylist(){
+  if(plBusy)return;
+  const music=(S.recs?.items||[]).filter(r=>r.kind==='music'&&fbOf(r.title)!=='nope');
+  const m=$('plMsg');
+  if(!music.length){m.textContent='There are no music picks in this batch.';return}
+  if(!spHas('playlist-modify-private')){m.textContent=spErr({code:'scope'});return}
+  plBusy=true;renderSpBar();m.textContent='Finding the songs on Spotify…';
+  try{
+    const uris=[];
+    for(const r of music){
+      const artistOnly=!r.creator||r.creator===r.title;
+      const q=artistOnly?`artist:${clean(r.title)}`:`album:${clean(r.title)} artist:${r.creator}`;
+      try{const d=await spReq('GET',`/search?type=track&limit=2&market=AU&q=${encodeURIComponent(q)}`);
+        (d?.tracks?.items||[]).forEach(t=>t?.uri&&!uris.includes(t.uri)&&uris.push(t.uri))}catch(e){if(e?.code==='login'||e?.code==='quota')throw e}
+    }
+    if(!uris.length){m.textContent='Could not find these picks on Spotify.';return}
+    m.textContent='Making your playlist…';
+    const day=new Date().toLocaleDateString('en-AU',{day:'numeric',month:'short'});
+    const pl=await spReq('POST','/me/playlists',{name:`Cross Threads picks, ${day}`,description:'Music picks from Cross Threads.',public:false});
+    for(let i=0;i<uris.length;i+=100)await spReq('POST',`/playlists/${pl.id}/items`,{uris:uris.slice(i,i+100)});
+    const url=pl?.external_urls?.spotify;
+    m.innerHTML=`Saved ${uris.length} songs to a private playlist. `+(typeof url==='string'&&url.startsWith('https://open.spotify.com/')?`<a href="${esc(url)}" target="_blank" rel="noopener">Open in Spotify</a>`:'');
+    if(/^[A-Za-z0-9]+$/.test(pl.id||'')){const f=document.createElement('iframe');f.title='Spotify player: your Cross Threads playlist';f.src='https://open.spotify.com/embed/playlist/'+pl.id;f.width='100%';f.height='352';f.loading='lazy';f.allow='autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';f.className='spembed';$('spEmbed').replaceChildren(f)}
+  }catch(e){m.textContent=spErr(e)}
+  finally{plBusy=false;renderSpBar()}
+}
+function renderSpBar(){
+  const el=$('spBar');if(!el)return;
+  const has=spTok()&&(S.recs?.items||[]).some(r=>r.kind==='music');
+  if(!has){el.hidden=true;return}
+  el.hidden=false;
+  const b=$('plBtn');if(b){b.disabled=plBusy;b.textContent=plBusy?'Saving…':'Save music picks to a Spotify playlist'}
+}
+
+/* More like what's playing now */
+async function nowPlaying(){
+  const msg=$('askMsg');
+  if(!spHas('user-read-currently-playing')){msg.textContent=spErr({code:'scope'});return}
+  let d;
+  try{d=await spReq('GET','/me/player/currently-playing?market=AU')}catch(e){msg.textContent=spErr(e);return}
+  const it=d?.item;
+  if(!it||!it.name){msg.textContent='Nothing is playing on Spotify right now. Start a song and try again.';return}
+  const by=(it.artists||[]).map(a=>a.name).join(', ');
+  const url=it.external_urls?.spotify;
+  $('npNow').innerHTML=`Matching the vibe of <b>${esc(it.name)}</b>${by?' by '+esc(by):''}${typeof url==='string'&&url.startsWith('https://open.spotify.com/')?` · <a href="${esc(url)}" target="_blank" rel="noopener">Open in Spotify</a>`:''}`;
+  const keep=ui.note;
+  ui.note=`More like "${it.name}"${by?' by '+by:''}, the song I'm listening to right now. Match its mood, energy and feel across everything I asked for, not just similar music.${keep?' Also: '+keep:''}`;
+  try{await recommend()}finally{ui.note=keep}
+}
+
+/* Forgotten favourites: older saved songs */
+let fgShown=[];
+function pickForgotten(){
+  const all=S.sources.spotify?.forgotten||[];
+  if(!all.length){fgShown=[];return}
+  const now=new Date(),md=(d)=>d.slice(5,10),today=now.toISOString().slice(5,10);
+  const onDay=all.filter(x=>md(x.added)===today);
+  const pool=all.filter(x=>!onDay.includes(x));
+  for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
+  fgShown=[...onDay,...pool].slice(0,6);
+}
+function renderForgotten(){
+  const el=$('forgotten');if(!el)return;
+  if(!(S.sources.spotify?.forgotten||[]).length){el.hidden=true;return}
+  if(!fgShown.length)pickForgotten();
+  el.hidden=false;
+  $('fgList').innerHTML=fgShown.map(x=>`<a class="fg" href="${esc(x.url)}" target="_blank" rel="noopener">
+    ${x.img?`<img src="${esc(x.img)}" alt="" width="64" height="64" loading="lazy">`:''}
+    <span><b>${esc(x.t)}</b><small>${esc(x.by||'')}</small><small>Saved ${esc(new Date(x.added).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'}))}</small><small class="op">Open in Spotify</small></span></a>`).join('');
+}
+
 async function spotify(){
   const id='spotify';
   if(!CFG.spotifyClientId){smsg(id,'Spotify login is not switched on for this site.');return}
   if(!await spAccess()){spLogin();return}
   smsg(id,'Reading your Spotify…');
-  const tracks=[],artists=new Map(),shows=[];
+  const tracks=[],artists=new Map(),shows=[],liked=[],recentA=new Set();
   const addA=(n,w)=>{if(n)artists.set(n,(artists.get(n)||0)+w)};
   const addT=(t,w)=>{if(!t?.name)return;const by=(t.artists||[]).map(a=>a.name);tracks.push({t:t.name,by:by.join(', '),k:'music',w});by.forEach(a=>addA(a,Math.max(1,w/3)))};
   let forbidden=false;
@@ -535,16 +646,23 @@ async function spotify(){
       await safe('your top songs',async()=>{const d=await spGet(`/me/top/tracks?time_range=${range}&limit=50`);(d.items||[]).forEach((t,i)=>addT(t,w*(50-i)/25))});
     }
     await safe('artists you follow',async()=>{let after='';for(let p=0;p<8;p++){const d=await spGet('/me/following?type=artist&limit=50'+(after?'&after='+after:''));(d.artists?.items||[]).forEach(a=>addA(a.name,4));after=d.artists?.cursors?.after;if(!after)break}});
-    await safe('your liked songs',async()=>{for(let p=0;p<20;p++){const d=await spGet(`/me/tracks?limit=50&offset=${p*50}`);(d.items||[]).forEach(x=>(x.track?.artists||[]).forEach(a=>addA(a.name,1)));if(!d.next)break}});
+    await safe('your liked songs',async()=>{for(let p=0;p<20;p++){const d=await spGet(`/me/tracks?limit=50&offset=${p*50}`);(d.items||[]).forEach(x=>{(x.track?.artists||[]).forEach(a=>addA(a.name,1));liked.push(x)});if(!d.next)break}});
     await safe('your saved albums',async()=>{for(let p=0;p<6;p++){const d=await spGet(`/me/albums?limit=50&offset=${p*50}`);(d.items||[]).forEach(x=>{const al=x.album;if(!al)return;(al.artists||[]).forEach(a=>addA(a.name,2));tracks.push({t:al.name,by:(al.artists||[]).map(a=>a.name).join(', '),k:'music',w:3})});if(!d.next)break}});
-    await safe('recent plays',async()=>{const d=await spGet('/me/player/recently-played?limit=50');(d.items||[]).forEach(x=>addT(x.track,1))});
+    await safe('recent plays',async()=>{const d=await spGet('/me/player/recently-played?limit=50');(d.items||[]).forEach(x=>{addT(x.track,1);(x.track?.artists||[]).forEach(a=>recentA.add(a.name))})});
+    await safe('what you play lately',async()=>{const d=await spGet('/me/top/artists?time_range=short_term&limit=50');(d.items||[]).forEach(a=>recentA.add(a.name))});
     await safe('your podcasts',async()=>{const d=await spGet('/me/shows?limit=50');(d.items||[]).forEach(x=>x.show?.name&&shows.push({t:x.show.name,by:x.show.publisher||undefined,k:'podcast',w:3}))});
   }catch(e){if(e?.code==='login'){smsg(id,'Your Spotify login ran out. Press the button again to log back in.');renderSources();return}}
   const artistItems=[...artists.entries()].sort((a,b)=>b[1]-a[1]).slice(0,80).map(([t,w])=>({t,by:'artist',k:'music',w:Math.round(w)+100}));
   const allArtists=[...artists.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]).slice(0,2000);
   const items=[...artistItems,...shows,...tracks.sort((a,b)=>b.w-a.w).slice(0,150)];
   if(!items.length){smsg(id,forbidden?'Spotify refused access. This site\'s Spotify app only allows the people its owner has added; use the data download instead.':'Spotify had nothing to read yet.');return}
-  setSource(id,items,{artists:allArtists});
+  const yearAgo=Date.now()-365*864e5;
+  const forgotten=liked.filter(x=>x.added_at&&Date.parse(x.added_at)<yearAgo&&x.track?.name&&!(x.track.artists||[]).some(a=>recentA.has(a.name)))
+    .map(x=>{const u=x.track.external_urls?.spotify,im=(x.track.album?.images||[]).slice(-2)[0]?.url;
+      return typeof u==='string'&&u.startsWith('https://open.spotify.com/')?{t:x.track.name.slice(0,140),by:(x.track.artists||[]).map(a=>a.name).join(', ').slice(0,120),url:u,img:typeof im==='string'&&im.startsWith('https://')?im:'',added:x.added_at.slice(0,10)}:null}).filter(Boolean).slice(0,300);
+  fgShown=[];
+  setSource(id,items,{artists:allArtists,forgotten});
+  renderForgotten();
   smsg(id,`Added ${allArtists.length} artists, ${tracks.length} songs and albums${shows.length?` and ${shows.length} podcasts`:''}.`);
 }
 
@@ -766,7 +884,7 @@ function recCard(r,i){
   const img=r.img||artCache[artKey(r)];
   const hue=h%360,ini=clean(r.title).replace(/^(the|a|an)\s+/i,'').split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   return `<article class="rec${v==='nope'?' nope':''}${r.fresh?' fresh':''}">
-   <div class="art k-${esc(r.kind)}${img?' has-img':''}" data-art="${esc(artKey(r))}" style="--h:${hue}${img?`;background-image:url('${esc(img)}')`:''}" aria-hidden="true"><b>${esc(ini)}</b><span>${esc(clean(r.title))}</span></div>
+   <div class="art k-${esc(r.kind)}${img?' has-img':''}${r.img?' sp-img':''}" data-art="${esc(artKey(r))}" style="--h:${hue}${img?`;background-image:url('${esc(img)}')`:''}" aria-hidden="true"><b>${esc(ini)}</b><span>${esc(clean(r.title))}</span></div>
    ${r.failed?`<p class="by">Could not reach Claude for a replacement just now. <button class="sm" data-retry="${i}">Try again</button></p>`:(v==='seen'||v==='nope')?`<p class="by"><button class="sm go" data-retry="${i}">Swap for a new pick</button></p>`:isKnown(r)?`<p class="by">You already listen to this artist. <button class="sm go" data-retry="${i}">Swap for a new pick</button></p>`:''}
    <span class="k">${esc(KL[r.kind]||r.kind)}${r.vibe?' · '+esc(r.vibe):''}</span>
    <h3>${esc(r.title)}</h3>
@@ -799,7 +917,7 @@ function hydrateArt(){
   }
 }
 function renderRecs(){
-  setTimeout(hydrateArt,0);
+  setTimeout(hydrateArt,0);renderSpBar();
   const R=S.recs;
   if(!R?.items?.length){
     $('summary').textContent='';$('tabs').innerHTML='';
@@ -861,6 +979,9 @@ document.addEventListener('click',e=>{
   else if(b.dataset.kind){const k=b.dataset.kind;ui.kinds=ui.kinds.includes(k)?ui.kinds.filter(x=>x!==k):[...ui.kinds,k];b.setAttribute('aria-pressed',ui.kinds.includes(k))}
   else if(b.dataset.tab){ui.tab=b.dataset.tab;renderRecs()}
   else if(b.id==='go')recommend();
+  else if(b.id==='npBtn')nowPlaying();
+  else if(b.id==='plBtn')savePlaylist();
+  else if(b.id==='fgShuffle'){pickForgotten();renderForgotten()}
   else if(a==='conn')openConn();
   else if(a==='spout'){spSet(null);renderSources()}
   else if(a==='import')importUser(s);
