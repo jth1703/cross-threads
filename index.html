@@ -1044,7 +1044,7 @@ function start(d){
     try{CFG=Object.assign(CFG,await (await fetch('/api/config')).json())}catch(e){}
     if(CFG.accessCode){let c='';try{c=localStorage.getItem('ct.code')||''}catch(e){}$('codeWrap').hidden=false;$('code').value=c}
     renderSources();
-    if(await spFinish()){openConn();$('card_spotify').open=true;await spotify()}
+    if(await spFinish()){renderSources();openConn();$('card_spotify').open=true;await spotify()}
     {const q=new URLSearchParams(location.search),sid=q.get('steam'),se=q.get('steam_error');
      if(sid||se){history.replaceState(null,'',location.pathname);openConn();const c=$('card_steam');if(c)c.open=true;
        if(sid&&/^\d{17}$/.test(sid)){const i=$('u_steam');if(i)i.value=sid;await importUser('steam')}
