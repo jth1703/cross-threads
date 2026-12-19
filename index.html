@@ -895,7 +895,7 @@ function linkRow(r){
   for(const l of (r.links||[]))if(!(r.sp&&/spotify/i.test(l.service)))out.push(`<a class="btn sm svc" href="${esc(svcLink(l,r))}" target="_blank" rel="noopener">${esc(l.service)}</a>`);
   if(r.kind==='youtube'){
     const h=r.handle?`https://www.youtube.com/${encodeURIComponent(r.handle)}?sub_confirmation=1`:`https://www.youtube.com/results?search_query=${encodeURIComponent(clean(r.title))}&sp=EgIQAg%3D%3D`;
-    out.unshift(`<a class="btn sm go" href="${esc(h)}" target="_blank" rel="noopener">${r.handle?'Subscribe':'Find channel to subscribe'}</a>`);
+    out.unshift(`<a class="btn sm go" data-sub="${esc(r.title)}" href="${esc(h)}" target="_blank" rel="noopener">${r.handle?'Subscribe':'Find channel to subscribe'}</a>`);
     out.splice(1,out.length-1,...out.slice(1).filter(x=>!/>YouTube</.test(x)));
   }
   if(!out.length){const [h,t]=searchLink(r);out.push(`<a class="btn sm" href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`)}
@@ -1003,6 +1003,19 @@ function renderList(){
 function renderAll(){renderSources();renderRecs();renderList();renderHist()}
 
 /* ---------- events ---------- */
+/* After tapping Subscribe and coming back, count it as done and bring in a fresh pick */
+let pendingSub=null;
+document.addEventListener('click',e=>{const l=e.target.closest('a[data-sub]');if(l)pendingSub=l.dataset.sub});
+const subDone=()=>{
+  if(!pendingSub||document.visibilityState!=='visible')return;
+  const t=pendingSub;pendingSub=null;
+  const r=(S.recs?.items||[]).find(x=>x.title===t);if(!r)return;
+  S.feedback=S.feedback.filter(f=>f.t.toLowerCase()!==t.toLowerCase());
+  S.feedback.push({t,k:r.kind,v:'seen',at:Date.now()});save('feedback');renderHist();
+  replaceRec(r);
+};
+document.addEventListener('visibilitychange',()=>setTimeout(subDone,300));
+addEventListener('focus',()=>setTimeout(subDone,300));
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,s=b.dataset.s;
