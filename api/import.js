@@ -9,7 +9,11 @@ async function get(url, as = "json") {
   const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(T) });
   if (r.status === 404) throw Object.assign(new Error("not_found"), { code: "not_found" });
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("private"), { code: "private" });
-  if (!r.ok) throw Object.assign(new Error(String(r.status)), { code: "upstream" });
+  if (!r.ok) {
+    const host = new URL(url).host;
+    console.error(`import upstream ${host} status ${r.status}: ${(await r.text().catch(() => "")).slice(0, 200)}`);
+    throw Object.assign(new Error(String(r.status)), { code: "upstream" });
+  }
   return as === "json" ? r.json() : r.text();
 }
 
@@ -141,6 +145,7 @@ export default async function handler(req, res) {
     return ok(res, out);
   } catch (e) {
     const code = e.code || "upstream";
+    console.error(`import ${b.service} failed: ${code} ${e.name}: ${String(e.message).replace(/key=[^&]+/g, "key=***").slice(0, 200)}`);
     return fail(res, code === "not_found" || code === "need_link" ? 404 : code === "private" ? 403 : 502, code, e.message);
   }
 }
