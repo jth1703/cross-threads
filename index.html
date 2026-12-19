@@ -438,7 +438,7 @@ async function importUser(id){
     setSource(id,[...(S.sources[id]?.items||[]),...items],Array.isArray(out.artists)?{artists:out.artists.filter(a=>typeof a==='string').slice(0,2000)}:{});
     smsg(id,`Imported ${items.length} titles.${out.note?' '+out.note:''}`);
   }catch(e){
-    smsg(id,{not_found:'Could not find that account. Check the spelling or paste your profile link.',private:'That profile is private. Make it public, or use the other option below.',need_link:'Paste the link to your profile page (it has a number in it).',not_enabled:'This import is not switched on for this site yet.',rate_limited:errText(e)}[e?.code]||'The service did not answer. Try again in a minute, or use the other option below.');
+    smsg(id,{not_found:'Could not find that account. Check the spelling or paste your profile link.',private:'That profile is private. Make it public, or use the other option below.',need_link:'Paste the link to your profile page (it has a number in it).',not_enabled:'This import is not switched on for this site yet.',rate_limited:errText(e),access_code:errText(e),upstream:'The service did not answer. Try again in a minute, or use the other option below.',empty:'That account has nothing public to import yet.'}[e?.code]||'That did not work ('+(e?.code||'error')+'). Try again, or use the other option below.');
   }
 }
 /* ---------- drop anything: work out what each file is ---------- */
