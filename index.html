@@ -310,7 +310,7 @@ function srcCard(s){
   return `<details class="svc" id="card_${s.id}">
    <summary><span class="ic s-${s.id}">${ini}</span><span class="nm">${s.name}<small>${n?`${n} ${n===1?'thing':'things'} · updated ${new Date(d.at).toLocaleDateString('en-AU',{day:'numeric',month:'short'})}`:'Not added'}</small></span><span class="st${n?' ok':''}">${n?'Added':'Add'}</span></summary>
    <div class="body">
-    ${s.id==='steam'&&CFG.steam?`<p><a class="btn go sm" href="/api/steam-login">Sign in through Steam</a></p><p class="how">Or type your profile name:</p>`:''}${s.user&&(!s.user.need||CFG[s.user.need])?`<div class="uimp"><label>${s.user.label}<input type="text" id="u_${s.id}" placeholder="${s.user.ph}" autocomplete="off"></label><button class="go sm" data-a="import" data-s="${s.id}">Import</button><p class="how">${s.user.tip}</p></div><p class="how"><b>Or:</b> ${s.how}</p>`:`<p class="how">${s.how}</p>`}
+    ${s.id==='youtube'&&CFG.googleClientId?`<p><button class="go sm" data-a="google">Sign in with Google</button></p><p class="how">Reads the channels you subscribe to and the videos you've liked. Or upload your history:</p>`:''}${s.id==='steam'&&CFG.steam?`<p><a class="btn go sm" href="/api/steam-login">Sign in through Steam</a></p><p class="how">Or type your profile name:</p>`:''}${s.user&&(!s.user.need||CFG[s.user.need])?`<div class="uimp"><label>${s.user.label}<input type="text" id="u_${s.id}" placeholder="${s.user.ph}" autocomplete="off"></label><button class="go sm" data-a="import" data-s="${s.id}">Import</button><p class="how">${s.user.tip}</p></div><p class="how"><b>Or:</b> ${s.how}</p>`:`<p class="how">${s.how}</p>`}
     ${n?`<div class="chips">${chips}</div>`:''}
     <div class="row">${main}${n?`<button class="sm" data-a="clear" data-s="${s.id}">Remove</button>`:''}</div>
     <div class="paste" id="paste_${s.id}">
@@ -612,6 +612,33 @@ async function nowPlaying(){
   const keep=ui.note;
   ui.note=`More like "${it.name}"${by?' by '+by:''}, the song I'm listening to right now. Match its mood, energy and feel across everything I asked for, not just similar music.${keep?' Also: '+keep:''}`;
   try{await recommend()}finally{ui.note=keep}
+}
+
+/* YouTube via Google sign-in (read-only). The token stays in memory only. */
+function loadGis(){return window.google?.accounts?.oauth2?Promise.resolve():new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
+async function googleYouTube(){
+  const id='youtube';
+  smsg(id,'Opening Google sign-in…');
+  try{await loadGis()}catch(e){smsg(id,'Could not load Google sign-in. Check your connection and try again.');return}
+  const token=await new Promise(res=>{
+    const c=google.accounts.oauth2.initTokenClient({client_id:CFG.googleClientId,scope:'https://www.googleapis.com/auth/youtube.readonly',
+      callback:r=>res(r?.access_token||null),error_callback:()=>res(null)});
+    c.requestAccessToken();
+  });
+  if(!token){smsg(id,'Google sign-in did not finish. If Google says you are not a tester, ask the site owner to add your email.');return}
+  const yt=async path=>{const r=await fetch('https://www.googleapis.com/youtube/v3/'+path,{headers:{authorization:'Bearer '+token}});if(!r.ok)throw {code:r.status};return r.json()};
+  const ch=new Map(),add=(n,w)=>{if(n)ch.set(n,(ch.get(n)||0)+w)};
+  try{
+    smsg(id,'Reading your subscriptions…');
+    let pt='';for(let p=0;p<6;p++){const d=await yt(`subscriptions?part=snippet&mine=true&maxResults=50${pt?'&pageToken='+pt:''}`);(d.items||[]).forEach(x=>add(x.snippet?.title,5));pt=d.nextPageToken;if(!pt)break}
+    smsg(id,'Reading videos you liked…');
+    pt='';for(let p=0;p<4;p++){try{const d=await yt(`videos?part=snippet&myRating=like&maxResults=50${pt?'&pageToken='+pt:''}`);(d.items||[]).forEach(x=>add(x.snippet?.channelTitle,2));pt=d.nextPageToken;if(!pt)break}catch(e){break}}
+  }catch(e){smsg(id,e?.code===403?'Google refused access. The YouTube Data API may not be switched on for this site yet.':'YouTube did not answer. Try again in a moment.');return}
+  try{google.accounts.oauth2.revoke(token,()=>{})}catch(e){}
+  if(!ch.size){smsg(id,'Your YouTube account has no subscriptions or liked videos to read.');return}
+  const items=[...ch.entries()].sort((a,b)=>b[1]-a[1]).slice(0,300).map(([t,w])=>({t,k:'youtube',w}));
+  setSource(id,[...(S.sources[id]?.items||[]),...items]);
+  smsg(id,`Added ${items.length} YouTube channels.`);
 }
 
 /* Forgotten favourites: older saved songs */
@@ -990,6 +1017,7 @@ document.addEventListener('click',e=>{
   else if(a==='conn')openConn();
   else if(a==='spout'){spSet(null);renderSources()}
   else if(a==='import')importUser(s);
+  else if(a==='google')googleYouTube();
   else if(a==='pasteany'){const c=$('card_other');c.open=true;$('paste_other').classList.add('on');$('ta_other').focus()}
   else if(b.dataset.fb){
     const r=S.recs.items[+b.dataset.i],v=b.dataset.fb;

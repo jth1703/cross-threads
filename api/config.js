@@ -4,6 +4,7 @@ export default function handler(req, res) {
   res.setHeader("cache-control", "no-store");
   res.end(JSON.stringify({
     spotifyClientId: process.env.SPOTIFY_CLIENT_ID || "",
+    googleClientId: process.env.GOOGLE_CLIENT_ID || "",
     accessCode: !!process.env.ACCESS_CODE,
     claude: !!(process.env.ANTHROPIC_API_KEY || process.env.Claude || process.env.CLAUDE || process.env.CLAUDE_API_KEY),
     steam: !!process.env.STEAM_API_KEY,
